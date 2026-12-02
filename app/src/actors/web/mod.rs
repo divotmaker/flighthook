@@ -424,6 +424,7 @@ async fn run(
         .route("/api/select", post(routes::post_select))
         .route("/api/auto-chip", post(routes::post_auto_chip))
         .route("/api/find-mat", post(routes::post_find_mat))
+        .route("/api/align", post(routes::post_align))
         .route("/api/actors/{id}/reconnect", post(routes::post_reconnect))
         .route(
             "/api/actors/{id}/forget-pairing",

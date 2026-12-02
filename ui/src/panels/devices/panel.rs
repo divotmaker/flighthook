@@ -399,6 +399,7 @@ impl FlighthookApp {
     ) {
         match (action, form) {
             (CardAction::FindMat, _) => net::post_find_mat(ctx, id),
+            (CardAction::Align, _) => self.open_align(ctx, id),
             (CardAction::Reconnect, _) => self.reconnect(ctx, id),
             (CardAction::ForgetPairing, _) => self.forget_pairing(ctx, id),
             (CardAction::Enable(on), _) => self.set_enabled(ctx, id, on),

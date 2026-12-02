@@ -156,6 +156,9 @@ pub enum LocalEvent {
     ClearShotHistory,
     /// The ExPutt card `target` locates its mat again.
     FindMat { target: String },
+    /// The FlightScope card `target` starts (`active`) or stops alignment:
+    /// the Align view opened or closed.
+    Align { target: String, active: bool },
     /// A camera finished a clip of these shots (beta).
     ShotVideo {
         keys: Vec<ShotKey>,

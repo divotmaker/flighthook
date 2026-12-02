@@ -429,10 +429,10 @@ impl FlighthookApp {
         }
     }
 
-    /// Keep one live view per saved camera while Live is on screen, and per
+    /// Keep one live view per saved camera while Live is on screen, per
     /// saved camera whose card showed its live picture in the last screen
-    /// update ([`card_picture`]); none otherwise. Live is deselected once no
-    /// camera is left.
+    /// update ([`card_picture`]), and for the card whose Align view is open;
+    /// none otherwise. Live is deselected once no camera is left.
     pub(crate) fn sync_live_views(&mut self, ctx: &egui::Context) {
         if self.settings.loaded && !self.cameras_shown() {
             self.live_selected = false;
@@ -449,6 +449,7 @@ impl FlighthookApp {
             .into_iter()
             .map(|(id, _)| id)
             .filter(|id| live || on_cards.contains(id))
+            .chain(self.align.clone())
             .collect();
         self.live.retain(|actor, _| wanted.contains(actor));
         for actor in wanted {

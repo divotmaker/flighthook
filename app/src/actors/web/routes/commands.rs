@@ -1,4 +1,4 @@
-//! Commands to actors: `POST /api/select` (a `golfer.select`), find mat, Auto-chip, and sending
+//! Commands to actors: `POST /api/select` (a `golfer.select`), find mat, align, Auto-chip, and sending
 //! a command as flighthook and waiting for its reply.
 
 use super::*;
@@ -92,6 +92,53 @@ pub async fn post_find_mat(
     let _ = state.bus_tx.send(BusMsg::local(
         "web",
         LocalEvent::FindMat { target: body.actor },
+    ));
+    StatusCode::ACCEPTED.into_response()
+}
+
+/// POST /api/align — start (`active` true) or stop alignment on the
+/// FlightScope card `actor`.
+///
+/// Emits `align` on the bus (actor `web`); the card's actor starts or stops
+/// alignment on the device and the device camera's feed, whose frames
+/// `GET /api/cameras/{actor}/live` serves. 404 with a text body when no
+/// FlightScope card has that ID; 409 with a text body for a start on a card
+/// whose device is not a connected Mevo+ or Mevo Gen2
+/// ([`flighthook::ActorStatusResponse::aligns`]). A stop is always taken.
+pub async fn post_align(
+    State(state): State<Arc<WebState>>,
+    Json(body): Json<AlignRequest>,
+) -> Response {
+    let configured = body
+        .actor
+        .strip_prefix("mevo.")
+        .is_some_and(|index| state.root.system.view().read().mevo.contains_key(index));
+    if !configured {
+        return text_response(
+            StatusCode::NOT_FOUND,
+            format!("no FlightScope card with ID '{}'", body.actor),
+        );
+    }
+    if body.active {
+        let aligns = state
+            .actors
+            .read()
+            .await
+            .get(&body.actor)
+            .is_some_and(|a| a.status == flighthook::ActorStatus::Connected && a.aligns());
+        if !aligns {
+            return text_response(
+                StatusCode::CONFLICT,
+                format!("'{}' is no connected Mevo+ or Mevo Gen2", body.actor),
+            );
+        }
+    }
+    let _ = state.bus_tx.send(BusMsg::local(
+        "web",
+        LocalEvent::Align {
+            target: body.actor,
+            active: body.active,
+        },
     ));
     StatusCode::ACCEPTED.into_response()
 }

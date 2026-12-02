@@ -1312,6 +1312,20 @@ session's mode the host handed the driver before that `step`, the mode the
 driver itself takes for the shot, so a mode change between the trigger and the
 full result, seconds later, changes nothing.
 
+Align (a Mevo+ or a Mevo Gen2; the Gen2 not yet confirmed on hardware): the
+device page's Align icon (`POST /api/align`, an `Align` bus command) opens the
+Align view. The card's `action` turns an `Align` for this card into the
+driver's `MevoAction::StartAlignment` or, when the view closes,
+`StopAlignment`. While aligning the device is not armed (`phase: aligning`,
+`ready=false`); stopping puts back the camera mode's setup and re-arms it. The
+card's `route` hook starts a thread reading the device camera's live video
+(`ironsight::feed::FeedClient`, at the IP of `address`) when an `Align` start
+arrives with a session up, and puts each JPEG in the card's live slot of the
+cameras' `Frames`, which `GET /api/cameras/mevo.N/live` serves like a camera's
+live frames; a stop or the end of the session stops it and drops the slot.
+The view closes when the card leaves `Connected`, and the next session starts
+unaligned.
+
 The driver is not exclusive: a new instance connects while an old one still
 closes.
 

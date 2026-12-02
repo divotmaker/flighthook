@@ -22,22 +22,39 @@
 //! (`CompletedShot::launch_for_flight`). Not for a shot whose mode at the
 //! trigger was Putting, a launch under [`LAUNCH_ONLY_MIN_LAUNCH_DEG`] (it
 //! rolls as a ground ball), or a `launch_only_spin` of 0.
+//!
+//! **Align:** an `align` for this card (the Align view opening or closing,
+//! `POST /api/align`) starts or stops alignment on the device
+//! ([`MevoAction`]). While it aligns with a session up, the card reads the
+//! device camera's feed ([`feed`]) and puts each picture in its live slot
+//! of the cameras' [`Frames`](flighthook_cameras::frames::Frames), which
+//! `GET /api/cameras/{actor}/live` serves. A stop or the session's end stops
+//! the feed and drops the slot.
+
+mod feed;
 
 use flighthook::{AssumedLaunch, Basis, FlightResult, Launch, MevoSection, Mode};
 use flightrelay::{FrpBody, ShotFlight};
-use ironsight::driver::Mevo;
 use ironsight::driver::convert::LAUNCH_ONLY_MIN_LAUNCH_DEG;
+use ironsight::driver::{Mevo, MevoAction};
 use tracing::info;
 
 use crate::actors::driver::{DriverActor, HookCtx, Hooks, ShotSoFar};
 use crate::actors::provenance::ShotSource;
+use crate::bus::{BusMsg, LocalEvent};
 
 /// The model named on the card's launch-only spin estimate.
 pub const LAUNCH_ONLY_MODEL: &str = "flighthook launch-only spin";
 
-/// The FlightScope card: the launch-only spin estimate.
+/// The FlightScope card: the launch-only spin estimate and the Align
+/// view's alignment and feed.
 #[derive(Debug, Default)]
-pub struct MevoHooks;
+pub struct MevoHooks {
+    /// A session is up.
+    live: bool,
+    /// The device camera's feed, while the card aligns.
+    feed: Option<feed::Feed>,
+}
 
 impl Hooks<Mevo> for MevoHooks {
     type Section = MevoSection;
@@ -50,6 +67,52 @@ impl Hooks<Mevo> for MevoHooks {
         ctx: &mut HookCtx<'_, MevoSection>,
     ) -> Vec<FrpBody> {
         estimate(shot, ctx.section).into_iter().collect()
+    }
+
+    fn action(msg: &BusMsg, card: &str) -> Option<MevoAction> {
+        Some(if align(msg, card)? {
+            MevoAction::StartAlignment
+        } else {
+            MevoAction::StopAlignment
+        })
+    }
+
+    fn route(&mut self, msg: &BusMsg, ctx: &mut HookCtx<'_, MevoSection>) {
+        let card = ctx.sender.actor_id();
+        match align(msg, card) {
+            Some(true) if self.live && self.feed.is_none() => {
+                self.feed = feed::Feed::start(card, ctx.section, &ctx.state.cameras);
+            }
+            Some(false) => self.stop_feed(card, ctx),
+            _ => {}
+        }
+    }
+
+    fn session_started(&mut self, _ctx: &mut HookCtx<'_, MevoSection>) {
+        self.live = true;
+    }
+
+    fn session_ended(&mut self, ctx: &mut HookCtx<'_, MevoSection>) {
+        self.live = false;
+        self.stop_feed(ctx.sender.actor_id(), ctx);
+    }
+}
+
+impl MevoHooks {
+    /// Stop the feed, if it runs, and drop the card's live slot.
+    fn stop_feed(&mut self, card: &str, ctx: &HookCtx<'_, MevoSection>) {
+        if self.feed.take().is_some() {
+            ctx.state.cameras.frames.remove(card);
+        }
+    }
+}
+
+/// Whether `msg` asks the card `card` to start (`true`) or stop (`false`)
+/// alignment; `None` when it is no `align` for it.
+fn align(msg: &BusMsg, card: &str) -> Option<bool> {
+    match msg.as_local() {
+        Some((_, LocalEvent::Align { target, active })) if target == card => Some(*active),
+        _ => None,
     }
 }
 

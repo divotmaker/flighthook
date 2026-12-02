@@ -13,8 +13,8 @@ use serde::Deserialize;
 use tokio::sync::broadcast;
 
 use super::types::{
-    AutoChipRequest, AutoChipResponse, FindMatRequest, GroupingRequest, PostSettingsResponse,
-    StatusResponse,
+    AlignRequest, AutoChipRequest, AutoChipResponse, FindMatRequest, GroupingRequest,
+    PostSettingsResponse, StatusResponse,
 };
 use super::{MAX_SHOTS, StoredShot, WebState, export};
 use crate::actors::actor_names;

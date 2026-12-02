@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use crate::replay::Window;
 use crate::types::{
-    self, AutoChipRequest, CameraListResponse, FindMatRequest, FlighthookConfig, LivePose,
-    PostSettingsResponse, ShotData, ShotGrouping, StatusResponse,
+    self, AlignRequest, AutoChipRequest, CameraListResponse, FindMatRequest, FlighthookConfig,
+    LivePose, PostSettingsResponse, ShotData, ShotGrouping, StatusResponse,
 };
 
 // ---------------------------------------------------------------------------
@@ -888,6 +888,17 @@ pub fn post_find_mat(ctx: &egui::Context, actor: &str) {
     })
     .unwrap_or_default();
     post_json(ctx, "/api/find-mat", body);
+}
+
+/// Start (`active`) or stop alignment on FlightScope card `actor`
+/// (`POST /api/align`).
+pub fn post_align(ctx: &egui::Context, actor: &str, active: bool) {
+    let body = serde_json::to_string(&AlignRequest {
+        actor: actor.to_string(),
+        active,
+    })
+    .unwrap_or_default();
+    post_json(ctx, "/api/align", body);
 }
 
 /// Set the shot grouping mode (`POST /api/shots/grouping`).

@@ -324,3 +324,38 @@ fn strict_mode_sends_the_xi_e8_spin_and_withholds_an_assumed_one() {
     assert_eq!(frames.ball.valid & spin, 0, "no measured spin");
     assert_ne!(frames.ball.valid & BallData::BALL_SPEED, 0);
 }
+
+fn align_msg(target: &str, active: bool) -> BusMsg {
+    BusMsg::local(
+        "web",
+        crate::bus::LocalEvent::Align {
+            target: target.into(),
+            active,
+        },
+    )
+}
+
+#[test]
+fn the_align_view_opening_starts_alignment_and_closing_stops_it() {
+    let action =
+        |msg: &BusMsg| <MevoHooks as crate::actors::driver::Hooks<Mevo>>::action(msg, "mevo.0");
+    assert_eq!(
+        action(&align_msg("mevo.0", true)),
+        Some(MevoAction::StartAlignment)
+    );
+    assert_eq!(
+        action(&align_msg("mevo.0", false)),
+        Some(MevoAction::StopAlignment)
+    );
+    // Another card's, and other local events, are no action.
+    assert_eq!(action(&align_msg("mevo.1", true)), None);
+    assert_eq!(
+        action(&BusMsg::local(
+            "web",
+            crate::bus::LocalEvent::FindMat {
+                target: "mevo.0".into()
+            }
+        )),
+        None
+    );
+}

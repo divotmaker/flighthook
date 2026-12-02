@@ -23,10 +23,14 @@
 //!   minimized or the browser tab hidden, the views are dropped, and the
 //!   server stops updating the live frames a few seconds later.
 //!
+//! A FlightScope card's Align view ([`align`]) shows its device camera
+//! through the same live view loop, while it is open.
+//!
 //! Body tracking's settings are on the Devices tab's Body tracking card; a
 //! single line under the live views reads out the values and each camera's
 //! measured rate and pose time.
 
+mod align;
 mod live;
 mod pane;
 mod shot;

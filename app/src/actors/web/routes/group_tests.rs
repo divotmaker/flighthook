@@ -154,6 +154,97 @@ async fn post_find_mat_rejects_an_unknown_exputt() {
     assert!(rx.try_recv().is_err(), "nothing emitted");
 }
 
+/// A web state with FlightScope card `mevo.0`, its device `device_info`
+/// with status `status` (no status at all for `None`).
+async fn with_flightscope(
+    device_info: Option<(&str, flighthook::ActorStatus)>,
+) -> (Arc<WebState>, super::super::tests::TempDir) {
+    let (state, _writer, dir) = test_state();
+    state.root.system.update(|c| {
+        c.mevo
+            .insert("0".into(), flighthook::MevoSection::default());
+    });
+    if let Some((device, status)) = device_info {
+        let mut actor = flighthook::ActorStatusResponse::new("FlightScope", status);
+        actor
+            .telemetry
+            .insert("device_info".into(), device.to_owned());
+        state.actors.write().await.insert("mevo.0".into(), actor);
+    }
+    (Arc::new(state), dir)
+}
+
+async fn align(state: &Arc<WebState>, actor: &str, active: bool) -> Response {
+    post_align(
+        State(Arc::clone(state)),
+        Json(AlignRequest {
+            actor: actor.into(),
+            active,
+        }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn post_align_starts_and_stops_alignment_on_a_mevo_plus_or_gen2() {
+    use flighthook::ActorStatus::Connected;
+    for device in ["FlightScope Mevo+", "FlightScope Mevo Gen2"] {
+        let (state, _dir) = with_flightscope(Some((device, Connected))).await;
+        let mut rx = state.bus_tx.subscribe();
+        for active in [true, false] {
+            let resp = align(&state, "mevo.0", active).await;
+            assert_eq!(resp.status(), StatusCode::ACCEPTED, "{device} {active}");
+            assert!(
+                matches!(next_local(&mut rx), LocalEvent::Align { target, active: a }
+                    if target == "mevo.0" && a == active),
+                "{device} {active}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn post_align_starts_nothing_on_an_xi_an_x2_or_a_card_not_connected() {
+    use flighthook::ActorStatus::{Connected, Reconnecting};
+    for device in [
+        Some(("FlightScope Xi", Connected)),
+        Some(("FlightScope X2", Connected)),
+        Some(("FlightScope Mevo", Connected)),
+        Some(("FlightScope Mevo+", Reconnecting)),
+        Some(("none", Connected)),
+        None,
+    ] {
+        let (state, _dir) = with_flightscope(device).await;
+        let mut rx = state.bus_tx.subscribe();
+        let resp = align(&state, "mevo.0", true).await;
+        assert_eq!(resp.status(), StatusCode::CONFLICT, "{device:?}");
+        assert_eq!(
+            body_text(resp).await,
+            "'mevo.0' is no connected Mevo+ or Mevo Gen2"
+        );
+        assert!(rx.try_recv().is_err(), "{device:?}: nothing emitted");
+        // A stop is always taken.
+        let resp = align(&state, "mevo.0", false).await;
+        assert_eq!(resp.status(), StatusCode::ACCEPTED, "{device:?}");
+    }
+}
+
+#[tokio::test]
+async fn post_align_rejects_an_unknown_flightscope_card() {
+    use flighthook::ActorStatus::Connected;
+    let (state, _dir) = with_flightscope(Some(("FlightScope Mevo+", Connected))).await;
+    let mut rx = state.bus_tx.subscribe();
+    for actor in ["mevo.1", "exputt.0", "mevo"] {
+        let resp = align(&state, actor, true).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{actor}");
+        assert_eq!(
+            body_text(resp).await,
+            format!("no FlightScope card with ID '{actor}'")
+        );
+    }
+    assert!(rx.try_recv().is_err(), "nothing emitted");
+}
+
 /// Every message on `rx` so far.
 fn drain(rx: &mut broadcast::Receiver<BusMsg>) -> Vec<BusMsg> {
     std::iter::from_fn(|| rx.try_recv().ok()).collect()

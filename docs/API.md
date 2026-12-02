@@ -1077,8 +1077,13 @@ no-store`) with:
 | Status | When |
 | --- | --- |
 | `204 No Content` | no newer frame within 1 s (the camera is not capturing, or its frames are slower) |
-| `404 Not Found` | `{actor}` is not a configured camera |
+| `404 Not Found` | `{actor}` is neither a configured camera nor a FlightScope card |
 | `503 Service Unavailable` | 8 requests are already waiting on this camera |
+
+`{actor}` may also be a FlightScope card (`mevo.N`): while it aligns
+([`POST /api/align`](#post-apialign)) its device camera's pictures come here,
+about 20 a second, with `X-Pose-State: off` and no `X-Pose`; otherwise the
+request ends `204`.
 
 Each request keeps the camera preparing live frames for the next 3 s, at up
 to 15 frames a second (slower cameras send every frame); frames in between
@@ -1592,6 +1597,35 @@ A connected ExPutt then reports `ready` false and `device_state`
 `finding mat`, `mat found` and `ready` as the device works. An ExPutt acts on
 it once connected (one sent while it connects runs once the session is up);
 one sent while it waits to reconnect is dropped.
+
+---
+
+### POST /api/align
+
+Start or stop alignment on a FlightScope Mevo+ or Mevo Gen2 (the Gen2 not yet
+confirmed on hardware). The card's Align icon sends a start when it opens the
+Align view and a stop when the view closes.
+
+**Request**:
+
+```json
+{ "actor": "mevo.0", "active": true }
+```
+
+- `actor`: the FlightScope card's actor ID.
+- `active`: `true` starts alignment, `false` stops it.
+
+**Response**: `202 Accepted` (no body). `404 Not Found` with a text body
+(`no FlightScope card with ID 'mevo.1'`) when no FlightScope card has that ID.
+`409 Conflict` with a text body (`'mevo.0' is no connected Mevo+ or Mevo
+Gen2`) for a start on a card that is not `Connected` with `device_info`
+`FlightScope Mevo+` or `FlightScope Mevo Gen2`. A stop is always accepted.
+
+While it aligns the device reads no shots (`ready` false, `phase`
+`aligning`), and the device camera's live pictures come from
+[`GET /api/cameras/mevo.N/live`](#get-apicamerasactorlive). A stop puts the
+device back in its camera mode and makes it ready again; so does the end of
+the session (the next one starts unaligned).
 
 ---
 

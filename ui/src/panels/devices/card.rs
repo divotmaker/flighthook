@@ -82,6 +82,8 @@ pub(super) enum CardAction {
     Cancel,
     Remove,
     FindMat,
+    /// Open the Align view of a FlightScope card.
+    Align,
     /// Look for cameras again.
     RefreshCameras,
     /// Stop the actor and start it again.
@@ -185,9 +187,17 @@ pub(crate) fn header_icon(
     enabled && response.clicked()
 }
 
+/// Whether the card `id`, with its status `telemetry`, offers Align: a
+/// FlightScope card whose device is a connected Mevo+ or Mevo Gen2.
+pub(super) fn aligns(id: &str, telemetry: Option<&ActorStatusResponse>) -> bool {
+    entry_type(id) == "mevo"
+        && telemetry.is_some_and(|a| a.status == ActorStatus::Connected && a.aligns())
+}
+
 /// One device page. Its header holds the name, the on/off switch
 /// (`view.switch`) and, on the right, the status chip, then the action
-/// icons: Find mat on an ExPutt's (enabled while it is connected), Forget pairing on a Pureplay Accessory's,
+/// icons: Find mat on an ExPutt's (enabled while it is connected), Align on a FlightScope card's whose
+/// device is a connected Mevo+ or Mevo Gen2 ([`ActorStatusResponse::aligns`]), Forget pairing on a Pureplay Accessory's,
 /// Reconnect and Remove, then the Docs link ([`crate::panels::docs`]); Save and Cancel instead of the icons
 /// while its settings have unsaved edits. Under it, the telemetry (and a camera's live view) on the left
 /// in a block of fixed height that scrolls inside, the settings on the
@@ -233,6 +243,7 @@ pub(super) fn device_card(
     let forget = has_form && entry_type(id) == "pureplay_accessory";
     let reconnect = !view.remote && flighthook::reconnectable(entry_type(id));
     let find_mat = !view.remote && entry_type(id) == "exputt";
+    let align = !view.remote && aligns(id, view.telemetry);
     let off = view.telemetry.is_some_and(ActorStatusResponse::is_disabled);
     let connected = view
         .telemetry
@@ -303,6 +314,18 @@ pub(super) fn device_card(
                     )
                 {
                     action = Some(CardAction::FindMat);
+                }
+                if align
+                    && !dirty
+                    && header_icon(
+                        ui,
+                        theme::Icon::Target,
+                        "Align",
+                        &format!("align:{id}"),
+                        true,
+                    )
+                {
+                    action = Some(CardAction::Align);
                 }
                 if let Some(actor) = view.telemetry {
                     let badge = theme::badge(ui, actor.state().label(), accent);

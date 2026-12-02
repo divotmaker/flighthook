@@ -74,8 +74,10 @@ pub struct LiveQuery {
 /// Both carry body tracking's state (`X-Pose-State`: `off`, `loading`,
 /// `downloading`, `ready` or `failed`, the failure in `X-Pose-Error`).
 /// Each request keeps the camera's live slot updated for the next
-/// [`LIVE_WATCH`](flighthook_cameras::frames::LIVE_WATCH). `404` when `actor` is
-/// not a configured camera; `503` when the camera already has
+/// [`LIVE_WATCH`](flighthook_cameras::frames::LIVE_WATCH). `actor` may also be a
+/// FlightScope card: its device camera's frames while it aligns
+/// (`POST /api/align`), body tracking `off`. `404` when `actor` is
+/// neither a configured camera nor a FlightScope card; `503` when the camera already has
 /// [`LIVE_WAITERS`](flighthook_cameras::frames::LIVE_WAITERS) requests waiting.
 pub async fn get_camera_live(
     State(state): State<Arc<WebState>>,
@@ -99,16 +101,22 @@ pub(super) async fn get_camera_live_with(
     wait: Duration,
 ) -> Response {
     use flighthook_cameras::frames::LiveWait;
-    let configured = actor
+    let camera = actor
         .strip_prefix("camera.")
         .is_some_and(|index| state.root.system.camera(index).is_some());
-    if !configured {
+    let flightscope = actor
+        .strip_prefix("mevo.")
+        .is_some_and(|index| state.root.system.view().read().mevo.contains_key(index));
+    if !camera && !flightscope {
         return not_found(format!("no camera '{actor}'"));
     }
     let cameras = &state.root.cameras.frames;
     cameras.watch_live(actor, std::time::Instant::now());
     let answer = cameras.next_live(actor, after, wait).await;
     let pose_state = || {
+        if !camera {
+            return ("off", None);
+        }
         let settings = state.root.system.body_tracking();
         state.root.cameras.pose.live_state(&settings, actor)
     };

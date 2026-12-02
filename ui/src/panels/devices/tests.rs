@@ -106,6 +106,7 @@ impl Screen {
             if app.confirm_remove.is_some() {
                 app.render_remove_confirm(ctx);
             }
+            app.render_align(ctx);
         });
         let marks = self
             .0
@@ -1562,6 +1563,73 @@ fn find_mat_is_an_icon_in_the_exputt_header_and_needs_a_connection() {
     let mut app = app_with_exputt(None);
     let marks = screen.frame(&mut app, Vec::new());
     assert!(!enabled(&marks, "find_mat:exputt.0"), "not running");
+}
+
+/// `app()` plus a saved FlightScope card, `mevo.0`, with status `status`
+/// and its device's `device_info`.
+fn app_with_flightscope(status: ActorStatus, device_info: &str) -> FlighthookApp {
+    let mut app = app();
+    let mut config = app.settings.to_request();
+    config.mevo.insert(
+        "0".into(),
+        flighthook::MevoSection {
+            name: "FlightScope".into(),
+            ..flighthook::MevoSection::default()
+        },
+    );
+    app.settings.load_from(&config);
+    let mut actor = ActorStatusResponse::new("FlightScope", status);
+    actor.telemetry = HashMap::from([("device_info".to_string(), device_info.to_string())]);
+    app.actors.insert("mevo.0".into(), actor);
+    app
+}
+
+#[test]
+fn align_is_offered_on_a_connected_mevo_plus_or_gen2_only() {
+    let screen = Screen::new();
+    for device in ["FlightScope Mevo+", "FlightScope Mevo Gen2"] {
+        let mut app = app_with_flightscope(ActorStatus::Connected, device);
+        let marks = screen.frame(&mut app, Vec::new());
+        assert!(enabled(&marks, "align:mevo.0"), "{device}");
+        // An icon in the header, its text only as the tip.
+        let (reconnect, _) = marks["reconnect:mevo.0"];
+        assert_eq!(marks["align:mevo.0"].0.size(), reconnect.size());
+        assert!(!screen.texts(&mut app).iter().any(|t| t == "Align"));
+    }
+    for (status, device) in [
+        (ActorStatus::Connected, "FlightScope Xi"),
+        (ActorStatus::Connected, "FlightScope X2"),
+        (ActorStatus::Connected, "FlightScope Mevo"),
+        (ActorStatus::Connected, "none"),
+        (ActorStatus::Reconnecting, "FlightScope Mevo+"),
+        (ActorStatus::Disconnected, "FlightScope Mevo Gen2"),
+    ] {
+        let mut app = app_with_flightscope(status, device);
+        let marks = screen.frame(&mut app, Vec::new());
+        assert!(!marks.contains_key("align:mevo.0"), "{status:?} {device}");
+    }
+}
+
+#[test]
+fn align_opens_the_view_and_close_or_a_lost_connection_closes_it() {
+    let screen = Screen::new();
+    let mut app = app_with_flightscope(ActorStatus::Connected, "FlightScope Mevo+");
+    let marks = screen.frame(&mut app, Vec::new());
+    let marks = screen.click_mark(&mut app, &marks, "align:mevo.0");
+    assert_eq!(app.align.as_deref(), Some("mevo.0"));
+    assert!(marks.contains_key("align_picture:mevo.0"));
+    let marks = screen.click_mark(&mut app, &marks, "align:close");
+    assert_eq!(app.align, None);
+    assert!(!marks.contains_key("align_picture:mevo.0"));
+
+    // The session drops while it aligns: the view closes.
+    screen.click_mark(&mut app, &marks, "align:mevo.0");
+    assert_eq!(app.align.as_deref(), Some("mevo.0"));
+    app.actors.get_mut("mevo.0").unwrap().status = ActorStatus::Reconnecting;
+    app.sync_align(&egui::Context::default());
+    assert_eq!(app.align, None);
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(!marks.contains_key("align_picture:mevo.0"));
 }
 
 #[test]

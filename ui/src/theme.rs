@@ -778,6 +778,8 @@ pub(crate) enum Icon {
     Disconnect,
     /// `book`.
     Book,
+    /// `target`.
+    Target,
 }
 
 impl Icon {
@@ -798,6 +800,7 @@ impl Icon {
             Icon::Search => '\u{ea6d}',
             Icon::Disconnect => '\u{ead0}',
             Icon::Book => '\u{eaa4}',
+            Icon::Target => '\u{ebf8}',
         }
     }
 }

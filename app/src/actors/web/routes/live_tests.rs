@@ -199,6 +199,31 @@ async fn an_unknown_actor_is_a_404() {
 }
 
 #[tokio::test]
+async fn a_flightscope_cards_feed_is_served_with_body_tracking_off() {
+    let (state, _writer, _dir) = test_state();
+    state.root.system.update(|c| {
+        c.mevo
+            .insert("0".into(), flighthook::MevoSection::default());
+        c.body_tracking.mode = flighthook::BodyTrackingMode::Live;
+    });
+    state
+        .root
+        .cameras
+        .frames
+        .watch_live("mevo.0", Instant::now());
+    let seq = state
+        .root
+        .cameras
+        .frames
+        .set_live("mevo.0", 7, jpeg(), None);
+    let resp = get_camera_live_with(&state, "mevo.0", 0, Duration::from_secs(5)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-frame-seq"], seq.to_string().as_str());
+    assert_eq!(resp.headers()["x-pose-state"], "off");
+    assert_eq!(body(resp).await, jpeg().to_vec());
+}
+
+#[tokio::test]
 async fn a_request_keeps_the_live_slot_updated_only_for_a_while() {
     let (state, _dir) = with_camera();
     let cams = &state.root.cameras.frames;

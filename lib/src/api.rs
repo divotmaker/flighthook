@@ -183,6 +183,16 @@ impl ActorStatusResponse {
         self.telemetry.insert("ready".into(), ready.to_string());
     }
 
+    /// Whether the card's device can be aimed with the Align view: its
+    /// `device_info` row names a Mevo+ or a Mevo Gen2 (a FlightScope card
+    /// with a session up; never an Xi or an X2).
+    #[must_use]
+    pub fn aligns(&self) -> bool {
+        self.telemetry
+            .get("device_info")
+            .is_some_and(|d| ALIGNING_DEVICES.contains(&d.as_str()))
+    }
+
     /// The `error` row, unless it reads `none` (or is empty).
     #[must_use]
     pub fn error(&self) -> Option<&str> {
@@ -250,6 +260,18 @@ pub struct PostSettingsResponse {
 pub struct FindMatRequest {
     pub actor: String,
 }
+
+/// POST /api/align request body: start (`active` true) or stop alignment
+/// on the FlightScope card `actor`, e.g. `mevo.0`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AlignRequest {
+    pub actor: String,
+    pub active: bool,
+}
+
+/// The `device_info` of the devices the Align view aims
+/// ([`ActorStatusResponse::aligns`]).
+pub const ALIGNING_DEVICES: [&str; 2] = ["FlightScope Mevo+", "FlightScope Mevo Gen2"];
 
 /// Actor id of the Auto-chip source: shots sent with `POST /api/auto-chip`
 /// come from this id, a virtual device with no config section.

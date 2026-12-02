@@ -14,6 +14,7 @@ pub use flighthook::{
     ActorStatus,
     // API types
     ActorStatusResponse,
+    AlignRequest,
     AutoChipRequest,
     Basis,
     BlockInfo,

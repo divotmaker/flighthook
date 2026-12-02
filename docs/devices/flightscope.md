@@ -231,6 +231,17 @@ Fusion club data.
 
 Face impact is not reported in any mode.
 
+## Align
+
+A connected Mevo+ or Mevo Gen2 has an **Align** icon (a target) in its card's
+header. It opens the device camera's live picture with a red line down the
+center: turn the device until the line points at your target. While the view
+is open the device reads no shots (`ready` false, `phase` `aligning`). Close
+the view (**Close**, or a click outside it) and the device goes back to its
+camera mode and reads shots again. The view closes by itself if the
+connection drops. The Xi and the X2 have no Align icon. Align on the Mevo
+Gen2 has not been confirmed on hardware yet.
+
 ## Settings
 
 Add the card from Settings > Devices: the **+** after Launch monitors,
