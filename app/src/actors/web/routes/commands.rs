@@ -125,7 +125,7 @@ pub async fn post_align(
             .read()
             .await
             .get(&body.actor)
-            .is_some_and(|a| a.status == flighthook::ActorStatus::Connected && a.aligns());
+            .is_some_and(flighthook::ActorStatusResponse::aligns);
         if !aligns {
             return text_response(
                 StatusCode::CONFLICT,

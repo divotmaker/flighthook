@@ -183,14 +183,16 @@ impl ActorStatusResponse {
         self.telemetry.insert("ready".into(), ready.to_string());
     }
 
-    /// Whether the card's device can be aimed with the Align view: its
-    /// `device_info` row names a Mevo+ or a Mevo Gen2 (a FlightScope card
-    /// with a session up; never an Xi or an X2).
+    /// Whether the card's device can be aimed with the Align view: the card
+    /// is Connected and its `device_info` row names a Mevo+ or a Mevo Gen2
+    /// (never an Xi or an X2).
     #[must_use]
     pub fn aligns(&self) -> bool {
-        self.telemetry
-            .get("device_info")
-            .is_some_and(|d| ALIGNING_DEVICES.contains(&d.as_str()))
+        self.status == ActorStatus::Connected
+            && self
+                .telemetry
+                .get("device_info")
+                .is_some_and(|d| ALIGNING_DEVICES.contains(&d.as_str()))
     }
 
     /// The `error` row, unless it reads `none` (or is empty).

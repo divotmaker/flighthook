@@ -239,7 +239,9 @@ center: turn the device until the line points at your target. While the view
 is open the device reads no shots (`ready` false, `phase` `aligning`). Close
 the view (**Close**, or a click outside it) and the device goes back to its
 camera mode and reads shots again. The view closes by itself if the
-connection drops. The Xi and the X2 have no Align icon. Align on the Mevo
+connection drops. If the page is closed while the view is open, the device
+stays in alignment until you open Align and close it again, or press
+Reconnect. The Xi and the X2 have no Align icon. Align on the Mevo
 Gen2 has not been confirmed on hardware yet.
 
 ## Settings

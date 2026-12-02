@@ -278,7 +278,8 @@ while it lasts:
   `bus.actor` has no blockers, else `false`), `device_info` (`none` until a
   session connects and once it ends), `shot_count` (a launch monitor's), `phase` (what the driver
   is doing: `discovering`, `listening`, `connecting`, `handshaking`,
-  `configuring`, then `measuring`, or `connected` for an output; the last one
+  `configuring`, then `measuring`, or `connected` for an output; `aligning` on a
+  FlightScope card while its Align view is open; the last one
   set while connecting or connected, `connecting` while the card starts or
   reconnects, `idle` once it is disconnected);
   `error` on a card on a device driver whose connects keep failing: the

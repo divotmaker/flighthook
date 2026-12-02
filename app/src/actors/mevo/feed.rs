@@ -71,6 +71,25 @@ impl Drop for Feed {
     }
 }
 
+/// The feed's failures: the first of an alignment is logged at `warn`, so a
+/// feed that never comes up shows in a normal log; the retries after it
+/// at `debug`.
+#[derive(Default)]
+struct Failures {
+    logged: bool,
+}
+
+impl Failures {
+    fn log(&mut self, card: &str, error: &dyn std::fmt::Display) {
+        if self.logged {
+            debug!("{card}: camera feed: {error}");
+        } else {
+            self.logged = true;
+            warn!("{card}: camera feed: {error}");
+        }
+    }
+}
+
 /// What the feed thread holds.
 struct Run {
     card: String,
@@ -87,10 +106,11 @@ impl Run {
     /// Connect and read until stopped.
     fn run(self) {
         info!("{}: camera feed from {}", self.card, self.ip);
+        let mut failures = Failures::default();
         while !self.stopped() {
             match FeedClient::connect(self.ip, CONNECT_TIMEOUT) {
-                Ok(feed) => self.read(feed),
-                Err(e) => debug!("{}: camera feed: {e}", self.card),
+                Ok(feed) => self.read(feed, &mut failures),
+                Err(e) => failures.log(&self.card, &e),
             }
             if !self.stopped() {
                 std::thread::sleep(RETRY);
@@ -101,7 +121,7 @@ impl Run {
 
     /// Put each picture of `feed` in the live slot until it ends or the
     /// feed is stopped.
-    fn read(&self, mut feed: FeedClient<std::net::TcpStream>) {
+    fn read(&self, mut feed: FeedClient<std::net::TcpStream>, failures: &mut Failures) {
         while !self.stopped() {
             match feed.poll() {
                 Ok(Some(jpeg)) => {
@@ -114,7 +134,7 @@ impl Run {
                 }
                 Ok(None) => std::thread::sleep(POLL),
                 Err(e) => {
-                    debug!("{}: camera feed ended: {e}", self.card);
+                    failures.log(&self.card, &e);
                     return;
                 }
             }

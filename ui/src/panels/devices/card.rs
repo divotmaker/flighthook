@@ -190,8 +190,7 @@ pub(crate) fn header_icon(
 /// Whether the card `id`, with its status `telemetry`, offers Align: a
 /// FlightScope card whose device is a connected Mevo+ or Mevo Gen2.
 pub(super) fn aligns(id: &str, telemetry: Option<&ActorStatusResponse>) -> bool {
-    entry_type(id) == "mevo"
-        && telemetry.is_some_and(|a| a.status == ActorStatus::Connected && a.aligns())
+    entry_type(id) == "mevo" && telemetry.is_some_and(ActorStatusResponse::aligns)
 }
 
 /// One device page. Its header holds the name, the on/off switch

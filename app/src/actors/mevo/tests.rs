@@ -359,3 +359,37 @@ fn the_align_view_opening_starts_alignment_and_closing_stops_it() {
         None
     );
 }
+
+/// The card status ([`ActorStatusResponse`]) the card shows once a session
+/// on `device` connects.
+fn connected_card(device: &FakeDevice, section: MevoSection) -> flighthook::ActorStatusResponse {
+    let mut host = Stepped::new(TurnHints::default().with_mode(Mode::Full));
+    let mut mevo = Mevo::new(section.driver_settings()).expect("driver");
+    let session = host
+        .connect(|ctx| mevo.connect_with(ctx, device.clone()))
+        .expect("connect");
+    let identity = session.identity().clone();
+    let seen = card_bus::<Mevo, MevoHooks>("mevo.0", section, None, &identity, []);
+    let mut card = flighthook::ActorStatusResponse::new("mevo.0", ActorStatus::Starting);
+    for msg in &seen {
+        if let Some((_, crate::bus::LocalEvent::CardStatus { status, telemetry })) = msg.as_local()
+        {
+            card.apply_status(*status, telemetry, 0);
+        }
+    }
+    card
+}
+
+#[test]
+fn a_connected_mevo_plus_card_offers_align() {
+    let card = connected_card(&FakeDevice::mevo_plus(), section(false));
+    assert_eq!(card.status, ActorStatus::Connected);
+    assert!(card.aligns(), "{:?}", card.telemetry);
+}
+
+#[test]
+fn a_connected_xi_card_does_not_offer_align() {
+    let card = connected_card(&FakeDevice::xi(), section(true));
+    assert_eq!(card.status, ActorStatus::Connected);
+    assert!(!card.aligns(), "{:?}", card.telemetry);
+}

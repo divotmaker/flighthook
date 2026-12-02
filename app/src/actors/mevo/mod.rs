@@ -33,7 +33,7 @@
 
 mod feed;
 
-use flighthook::{AssumedLaunch, Basis, FlightResult, Launch, MevoSection, Mode};
+use flighthook::{ActorStatus, AssumedLaunch, Basis, FlightResult, Launch, MevoSection, Mode};
 use flightrelay::{FrpBody, ShotFlight};
 use ironsight::driver::convert::LAUNCH_ONLY_MIN_LAUNCH_DEG;
 use ironsight::driver::{Mevo, MevoAction};
@@ -50,8 +50,6 @@ pub const LAUNCH_ONLY_MODEL: &str = "flighthook launch-only spin";
 /// view's alignment and feed.
 #[derive(Debug, Default)]
 pub struct MevoHooks {
-    /// A session is up.
-    live: bool,
     /// The device camera's feed, while the card aligns.
     feed: Option<feed::Feed>,
 }
@@ -80,7 +78,7 @@ impl Hooks<Mevo> for MevoHooks {
     fn route(&mut self, msg: &BusMsg, ctx: &mut HookCtx<'_, MevoSection>) {
         let card = ctx.sender.actor_id();
         match align(msg, card) {
-            Some(true) if self.live && self.feed.is_none() => {
+            Some(true) if ctx.status == ActorStatus::Connected && self.feed.is_none() => {
                 self.feed = feed::Feed::start(card, ctx.section, &ctx.state.cameras);
             }
             Some(false) => self.stop_feed(card, ctx),
@@ -88,12 +86,7 @@ impl Hooks<Mevo> for MevoHooks {
         }
     }
 
-    fn session_started(&mut self, _ctx: &mut HookCtx<'_, MevoSection>) {
-        self.live = true;
-    }
-
     fn session_ended(&mut self, ctx: &mut HookCtx<'_, MevoSection>) {
-        self.live = false;
         self.stop_feed(ctx.sender.actor_id(), ctx);
     }
 }
