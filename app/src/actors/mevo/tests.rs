@@ -393,3 +393,171 @@ fn a_connected_xi_card_does_not_offer_align() {
     assert_eq!(card.status, ActorStatus::Connected);
     assert!(!card.aligns(), "{:?}", card.telemetry);
 }
+
+/// The FlightScope card's hooks on a state of their own, as the host runs
+/// them, for the Align watch.
+struct AlignRig {
+    hooks: MevoHooks,
+    section: MevoSection,
+    state: std::sync::Arc<crate::state::SystemState>,
+    card: crate::bus::BusSender,
+    seen: crate::bus::BusReceiver,
+    _dir: crate::actors::web::tests::TempDir,
+}
+
+impl AlignRig {
+    fn new() -> Self {
+        let dir = crate::actors::web::tests::TempDir(std::env::temp_dir().join(format!(
+            "flighthook-mevo-align-test-{}",
+            crate::state::config::generate_id()
+        )));
+        let (state, _writer) = crate::state::SystemState::new(dir.0.join("config.toml"));
+        let tx = tokio::sync::broadcast::channel(64).0;
+        let card = crate::bus::BusSender::new("mevo.0".into(), tx, std::sync::Arc::default())
+            .with_frp_id(Some("mevo.0".into()));
+        let seen = card.subscribe();
+        // An address the feed cannot read from, so no feed thread starts.
+        let mut section = section(false);
+        section.driver.address = Some("no address".into());
+        Self {
+            hooks: MevoHooks::default(),
+            section,
+            state: std::sync::Arc::new(state),
+            card,
+            seen,
+            _dir: dir,
+        }
+    }
+
+    fn call(&mut self, f: impl FnOnce(&mut MevoHooks, &mut HookCtx<'_, MevoSection>)) {
+        let mut to_session = Vec::new();
+        let mut ctx = HookCtx {
+            section: &self.section,
+            state: &self.state,
+            sender: &self.card,
+            status: ActorStatus::Connected,
+            to_session: &mut to_session,
+        };
+        f(&mut self.hooks, &mut ctx);
+    }
+
+    /// The host routes `msg`.
+    fn route(&mut self, msg: &BusMsg) {
+        self.call(|h, ctx| crate::actors::driver::Hooks::<Mevo>::route(h, msg, ctx));
+    }
+
+    /// The host's pass at `now`: what the card put on the bus.
+    fn tick(&mut self, now: std::time::Instant) -> Vec<BusMsg> {
+        self.call(|h, ctx| crate::actors::driver::Hooks::<Mevo>::tick(h, now, ctx));
+        std::iter::from_fn(|| self.seen.poll().ok().flatten()).collect()
+    }
+
+    /// The Align view polls the card's live picture at `now`.
+    fn live_request(&self, now: std::time::Instant) {
+        self.state.cameras.frames.watch_live("mevo.0", now);
+    }
+}
+
+/// Whether `msg` is the `align` stop for `mevo.0`.
+fn is_align_stop(msg: &BusMsg) -> bool {
+    matches!(
+        msg.as_local(),
+        Some((_, crate::bus::LocalEvent::Align { target, active: false })) if target == "mevo.0"
+    )
+}
+
+/// Hand `session` the action `action`, then step it until an event
+/// matching `want` arrives.
+fn step_with<S: FrpSession<Action = MevoAction>>(
+    host: &mut Stepped,
+    session: &mut S,
+    action: MevoAction,
+    want: impl Fn(&DeviceEvent) -> bool,
+) where
+    S::Error: std::fmt::Debug,
+{
+    let mut given = false;
+    host.until(
+        |now, out| {
+            if !std::mem::replace(&mut given, true) {
+                session.action(&action, out)?;
+            }
+            session.step(now, out)
+        },
+        want,
+    );
+}
+
+/// An Align view polling every 0.5 s keeps the device aligning; once the
+/// polls stop, the card sends the `align` stop [`LIVE_WATCH`] after the
+/// last one, and the device takes it and is ready again.
+#[test]
+fn alignment_ends_by_itself_once_no_align_view_polls() {
+    use std::time::Duration;
+    let mut host = Stepped::new(TurnHints::default().with_mode(Mode::Full));
+    let mut mevo = Mevo::new(section(false).driver_settings()).expect("driver");
+    let mut session = host
+        .connect(|ctx| mevo.connect_with(ctx, FakeDevice::mevo_plus()))
+        .expect("connect");
+    host.until(|now, out| session.step(now, out), is_ready);
+
+    let mut rig = AlignRig::new();
+    let start = align_msg("mevo.0", true);
+    let action = <MevoHooks as crate::actors::driver::Hooks<Mevo>>::action;
+    rig.route(&start);
+    step_with(&mut host, &mut session, MevoAction::StartAlignment, |e| {
+        matches!(e, DeviceEvent::Phase("aligning"))
+    });
+    assert_eq!(action(&start, "mevo.0"), Some(MevoAction::StartAlignment));
+
+    let t0 = std::time::Instant::now();
+    assert!(rig.tick(t0).is_empty());
+    let polls = 10;
+    for i in 1..=polls {
+        let t = t0 + Duration::from_millis(500 * i);
+        rig.live_request(t);
+        assert!(rig.tick(t).is_empty(), "still watched at {i}");
+    }
+    let last = t0 + Duration::from_millis(500 * polls);
+    let mut stop = None;
+    for ms in (100..=4000).step_by(100) {
+        let sent = rig.tick(last + Duration::from_millis(ms));
+        if let Some(msg) = sent.into_iter().find(is_align_stop) {
+            stop = Some((ms, msg));
+            break;
+        }
+    }
+    let (ms, msg) = stop.expect("the align stop");
+    assert_eq!(ms, 3000, "LIVE_WATCH after the last poll");
+    // Sent once.
+    assert!(rig.tick(last + Duration::from_secs(5)).is_empty());
+
+    // The stop takes the same path as the view's Close.
+    assert_eq!(action(&msg, "mevo.0"), Some(MevoAction::StopAlignment));
+    rig.route(&msg);
+    step_with(&mut host, &mut session, MevoAction::StopAlignment, is_ready);
+}
+
+/// An alignment no Align view ever polls ends [`LIVE_WATCH`] after its
+/// start.
+#[test]
+fn an_alignment_never_watched_ends_after_the_watch_window() {
+    use std::time::Duration;
+    let mut rig = AlignRig::new();
+    rig.route(&align_msg("mevo.0", true));
+    let t0 = std::time::Instant::now();
+    assert!(rig.tick(t0).is_empty());
+    assert!(rig.tick(t0 + Duration::from_millis(2900)).is_empty());
+    let sent = rig.tick(t0 + LIVE_WATCH);
+    assert_eq!(sent.len(), 1);
+    assert!(is_align_stop(&sent[0]));
+
+    // No watch without an alignment, nor after a stop.
+    let mut rig = AlignRig::new();
+    assert!(rig.tick(t0).is_empty());
+    assert!(rig.tick(t0 + Duration::from_secs(10)).is_empty());
+    rig.route(&align_msg("mevo.0", true));
+    rig.tick(t0);
+    rig.route(&align_msg("mevo.0", false));
+    assert!(rig.tick(t0 + Duration::from_secs(10)).is_empty());
+}

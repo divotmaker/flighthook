@@ -1323,8 +1323,13 @@ card's `route` hook starts a thread reading the device camera's live video
 arrives with a session up, and puts each JPEG in the card's live slot of the
 cameras' `Frames`, which `GET /api/cameras/mevo.N/live` serves like a camera's
 live frames; a stop or the end of the session stops it and drops the slot.
-The view closes when the card leaves `Connected`, and the next session starts
-unaligned.
+Each live request for the card counts as a view watching (the slot's watch
+time, `Frames::watch_live`). The card's `tick` hook, before each session step,
+sends the `Align` stop itself, the same bus command as the view's Close, once
+`LIVE_WATCH` (3 s) has passed since the later of the start and the last live
+request. The view closes when the card leaves `Connected`, or, 3 s after it
+opened, when the card's `phase` is no longer `aligning`; the next session
+starts unaligned.
 
 The driver is not exclusive: a new instance connects while an old one still
 closes.
@@ -2173,7 +2178,8 @@ session, shots, telemetry, raw frames); `actors::driver::DriverActor<D, H>`
 is the host around it, one thread per card. What a card adds is its
 `Hooks<D>`: its config section (`H::Section`, a lib `DeviceSection`), its
 shot source (`H::SOURCE`) and optional processing (`on_frp`,
-`before_finished`, `action`;
+`before_finished`, `action`, `tick` (before each session step, with the
+step's time);
 a software driver's hooks also `route`, see
 [Integration crates](#integration-crates)).
 The FlightScope's are `actors::mevo::MevoHooks` (its `before_finished`

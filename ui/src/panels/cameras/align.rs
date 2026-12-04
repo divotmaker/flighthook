@@ -2,8 +2,11 @@
 //! down the center of the picture, for aiming the device. The card's Align
 //! button opens it and starts alignment (`POST /api/align`); Close, or a
 //! click outside it, stops alignment and closes it. It closes by itself when
-//! the card's connection drops. The picture comes through the card's live
-//! view ([`LiveView`], `GET /api/cameras/{actor}/live`) like a camera's.
+//! the card's connection drops, or when the card's `phase` is no longer
+//! `aligning` once [`PHASE_GRACE`] has passed since it opened (alignment
+//! ended without it, e.g. after the page was hidden). The picture comes
+//! through the card's live view ([`LiveView`], `GET /api/cameras/{actor}/live`)
+//! like a camera's.
 
 use super::*;
 use crate::types::ActorStatus;
@@ -23,15 +26,18 @@ const LINE_WIDTH: f32 = 2.0;
 /// The center line's color.
 const LINE_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 0, 0);
 
+/// How long after the view opens the card's `phase` may still read other
+/// than `aligning` (s).
+pub(crate) const PHASE_GRACE: f64 = 3.0;
+
 impl FlighthookApp {
     /// Open the Align view of FlightScope card `actor` and start alignment
     /// on its device.
     pub(crate) fn open_align(&mut self, ctx: &egui::Context, actor: &str) {
         #[cfg(not(test))]
         crate::net::post_align(ctx, actor, true);
-        #[cfg(test)]
-        let _ = ctx;
         self.align = Some(actor.to_owned());
+        self.align_opened = ctx.input(|i| i.time);
     }
 
     /// Close the Align view and stop alignment on its card's device.
@@ -44,15 +50,22 @@ impl FlighthookApp {
         }
     }
 
-    /// Close the Align view when its card is no longer connected.
-    pub(crate) fn sync_align(&mut self, ctx: &egui::Context) {
-        let connected = self.align.as_ref().is_some_and(|actor| {
-            self.actors
-                .get(actor)
-                .is_some_and(|a| a.status == ActorStatus::Connected)
-        });
-        if self.align.is_some() && !connected {
+    /// At `now` (egui time, s): close the Align view when its card is no
+    /// longer connected, or, without another stop, when its `phase` is no
+    /// longer `aligning` past [`PHASE_GRACE`] from the opening.
+    pub(crate) fn sync_align(&mut self, ctx: &egui::Context, now: f64) {
+        let Some(card) = self.align.as_ref().map(|actor| self.actors.get(actor)) else {
+            return;
+        };
+        let connected = card.is_some_and(|a| a.status == ActorStatus::Connected);
+        let aligning = card
+            .and_then(|a| a.telemetry.get("phase"))
+            .map(String::as_str)
+            == Some("aligning");
+        if !connected {
             self.close_align(ctx);
+        } else if !aligning && now - self.align_opened >= PHASE_GRACE {
+            self.align = None;
         }
     }
 

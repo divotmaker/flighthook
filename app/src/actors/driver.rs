@@ -24,7 +24,7 @@
 //!   [`Hooks::route`], which picks what the session sees; before each step
 //!   the session gets that ([`FrpSession::bus`], in order), then the hints
 //!   and actions. A new session sees what [`Hooks::session_started`] gives
-//!   it first.
+//!   it first. Before each step the card's [`Hooks::tick`] sees the time.
 //! - **The bus out** ([`Sink`]): every message of a kind the driver's roles
 //!   send goes on the bus under the card's actor id as soon as the driver
 //!   gives it, through [`Hooks::on_frp`]. The device's status and identity
@@ -150,6 +150,11 @@ pub trait Hooks<D: FrpDriver>: Default + Send + 'static {
     /// The session ended, any way: drop what was held for it. Default:
     /// nothing.
     fn session_ended(&mut self, _ctx: &mut HookCtx<'_, Self::Section>) {}
+
+    /// Runs before each step of a session, after the bus was drained, with
+    /// the step's `now`: for a card that acts on time passing. Default:
+    /// nothing.
+    fn tick(&mut self, _now: Instant, _ctx: &mut HookCtx<'_, Self::Section>) {}
 }
 
 /// What a hook does with one of the driver's messages ([`Hooks::on_frp`]).
@@ -572,15 +577,13 @@ impl<D: FrpDriver, H: Hooks<D>> Run<D, H> {
                 return Ok(());
             }
             self.take_update(sink, Some(driver));
-            let activity = step_session(
-                session,
-                host,
-                sink,
-                &self.hooked,
-                &mut given,
-                flags,
-                Instant::now(),
-            )?;
+            let now = Instant::now();
+            self.hooked
+                .borrow_mut()
+                .with(&sink.state, &sink.sender, sink.status, |h, ctx| {
+                    h.tick(now, ctx);
+                });
+            let activity = step_session(session, host, sink, &self.hooked, &mut given, flags, now)?;
             if activity == Activity::Idle {
                 std::thread::sleep(IDLE);
             }

@@ -29,11 +29,18 @@
 //! device camera's feed ([`feed`]) and puts each picture in its live slot
 //! of the cameras' [`Frames`](flighthook_cameras::frames::Frames), which
 //! `GET /api/cameras/{actor}/live` serves. A stop or the session's end stops
-//! the feed and drops the slot.
+//! the feed and drops the slot. Each live request for the card is an Align
+//! view watching ([`Frames::watch_live`](flighthook_cameras::frames::Frames::watch_live)):
+//! when none has come for [`LIVE_WATCH`] since the later of the start and
+//! the last request, the card sends the `align` stop itself, as the view's
+//! Close does.
 
 mod feed;
 
+use std::time::Instant;
+
 use flighthook::{ActorStatus, AssumedLaunch, Basis, FlightResult, Launch, MevoSection, Mode};
+use flighthook_cameras::frames::LIVE_WATCH;
 use flightrelay::{FrpBody, ShotFlight};
 use ironsight::driver::convert::LAUNCH_ONLY_MIN_LAUNCH_DEG;
 use ironsight::driver::{Mevo, MevoAction};
@@ -52,6 +59,24 @@ pub const LAUNCH_ONLY_MODEL: &str = "flighthook launch-only spin";
 pub struct MevoHooks {
     /// The device camera's feed, while the card aligns.
     feed: Option<feed::Feed>,
+    /// While the card aligns: whether an Align view still watches.
+    watch: Option<Watch>,
+}
+
+/// Whether an Align view still watches an alignment.
+#[derive(Debug, Default)]
+struct Watch {
+    /// When the alignment's watch began: the first check after its start.
+    since: Option<Instant>,
+}
+
+impl Watch {
+    /// Whether no view watches at `now`: [`LIVE_WATCH`] has passed since
+    /// the watch began and no live request came within it (`viewed`).
+    fn lapsed(&mut self, now: Instant, viewed: bool) -> bool {
+        let since = *self.since.get_or_insert(now);
+        !viewed && now.saturating_duration_since(since) >= LIVE_WATCH
+    }
 }
 
 impl Hooks<Mevo> for MevoHooks {
@@ -78,8 +103,11 @@ impl Hooks<Mevo> for MevoHooks {
     fn route(&mut self, msg: &BusMsg, ctx: &mut HookCtx<'_, MevoSection>) {
         let card = ctx.sender.actor_id();
         match align(msg, card) {
-            Some(true) if ctx.status == ActorStatus::Connected && self.feed.is_none() => {
-                self.feed = feed::Feed::start(card, ctx.section, &ctx.state.cameras);
+            Some(true) if ctx.status == ActorStatus::Connected => {
+                self.watch = Some(Watch::default());
+                if self.feed.is_none() {
+                    self.feed = feed::Feed::start(card, ctx.section, &ctx.state.cameras);
+                }
             }
             Some(false) => self.stop_feed(card, ctx),
             _ => {}
@@ -89,11 +117,30 @@ impl Hooks<Mevo> for MevoHooks {
     fn session_ended(&mut self, ctx: &mut HookCtx<'_, MevoSection>) {
         self.stop_feed(ctx.sender.actor_id(), ctx);
     }
+
+    fn tick(&mut self, now: Instant, ctx: &mut HookCtx<'_, MevoSection>) {
+        let Some(watch) = &mut self.watch else {
+            return;
+        };
+        let card = ctx.sender.actor_id();
+        if watch.lapsed(now, ctx.state.cameras.frames.live_wanted(card, now)) {
+            self.watch = None;
+            info!(
+                "{card}: no Align view for {} s, stopping alignment",
+                LIVE_WATCH.as_secs()
+            );
+            ctx.sender.local(LocalEvent::Align {
+                target: card.to_owned(),
+                active: false,
+            });
+        }
+    }
 }
 
 impl MevoHooks {
     /// Stop the feed, if it runs, and drop the card's live slot.
     fn stop_feed(&mut self, card: &str, ctx: &HookCtx<'_, MevoSection>) {
+        self.watch = None;
         if self.feed.take().is_some() {
             ctx.state.cameras.frames.remove(card);
         }

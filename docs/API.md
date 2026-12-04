@@ -1084,7 +1084,9 @@ no-store`) with:
 `{actor}` may also be a FlightScope card (`mevo.N`): while it aligns
 ([`POST /api/align`](#post-apialign)) its device camera's pictures come here,
 about 20 a second, with `X-Pose-State: off` and no `X-Pose`; otherwise the
-request ends `204`.
+request ends `204`. These requests are what keeps it aligning: alignment ends
+3 s after the last one (or 3 s after the start, when none came), as a stop
+does.
 
 Each request keeps the camera preparing live frames for the next 3 s, at up
 to 15 frames a second (slower cameras send every frame); frames in between
@@ -1626,7 +1628,10 @@ While it aligns the device reads no shots (`ready` false, `phase`
 `aligning`), and the device camera's live pictures come from
 [`GET /api/cameras/mevo.N/live`](#get-apicamerasactorlive). A stop puts the
 device back in its camera mode and makes it ready again; so does the end of
-the session (the next one starts unaligned).
+the session (the next one starts unaligned). Alignment also ends by itself,
+as a stop does, 3 s after the later of the start and the last request for the
+card's live pictures, so a view that was closed or hidden without a stop does
+not leave the device aligning.
 
 ---
 

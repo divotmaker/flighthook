@@ -264,6 +264,8 @@ pub struct FlighthookApp {
     pub(crate) live_seq: u64,
     /// The FlightScope card whose Align view is open.
     pub(crate) align: Option<String>,
+    /// When the Align view opened (egui time, s).
+    pub(crate) align_opened: f64,
     /// Body tracking values saved at once, and their saves.
     pub(crate) tuning: crate::panels::cameras::Tuning,
     /// Body tracking's model download prompt: the dialog and the overlay.
@@ -400,6 +402,7 @@ impl FlighthookApp {
             live: HashMap::new(),
             live_seq: 0,
             align: None,
+            align_opened: 0.0,
             tuning: crate::panels::cameras::Tuning::default(),
             body_models: crate::panels::body_models::ModelsPrompt::default(),
         }
@@ -1115,7 +1118,7 @@ impl eframe::App for FlighthookApp {
         self.groups.observe_club(self.selected_club, &self.shots);
         self.sync_cameras_pane();
         self.drop_hidden_card_clips();
-        self.sync_align(ctx);
+        self.sync_align(ctx, ctx.input(|i| i.time));
         self.sync_live_views(ctx);
         self.drive_body_models(ctx);
 

@@ -1626,10 +1626,38 @@ fn align_opens_the_view_and_close_or_a_lost_connection_closes_it() {
     screen.click_mark(&mut app, &marks, "align:mevo.0");
     assert_eq!(app.align.as_deref(), Some("mevo.0"));
     app.actors.get_mut("mevo.0").unwrap().status = ActorStatus::Reconnecting;
-    app.sync_align(&egui::Context::default());
+    app.sync_align(&egui::Context::default(), 0.0);
     assert_eq!(app.align, None);
     let marks = screen.frame(&mut app, Vec::new());
     assert!(!marks.contains_key("align_picture:mevo.0"));
+}
+
+/// The card's `phase` leaves `aligning` (alignment ended without the view,
+/// e.g. while the page was hidden): the view closes, but not within
+/// [`PHASE_GRACE`] of its opening, while the phase may not have caught up.
+#[test]
+fn align_closes_when_the_phase_is_no_longer_aligning_after_the_grace() {
+    use crate::panels::cameras::align::PHASE_GRACE;
+    let ctx = egui::Context::default();
+    let mut app = app_with_flightscope(ActorStatus::Connected, "FlightScope Mevo+");
+    let phase = |app: &mut FlighthookApp, phase: &str| {
+        let card = app.actors.get_mut("mevo.0").unwrap();
+        card.telemetry.insert("phase".into(), phase.into());
+    };
+    phase(&mut app, "measuring");
+    app.open_align(&ctx, "mevo.0");
+    let opened = app.align_opened;
+    // The phase has not caught up yet.
+    app.sync_align(&ctx, opened + PHASE_GRACE - 0.1);
+    assert_eq!(app.align.as_deref(), Some("mevo.0"));
+    // Aligning keeps it open past the grace.
+    phase(&mut app, "aligning");
+    app.sync_align(&ctx, opened + PHASE_GRACE + 10.0);
+    assert_eq!(app.align.as_deref(), Some("mevo.0"));
+    // Alignment ended without the view.
+    phase(&mut app, "measuring");
+    app.sync_align(&ctx, opened + PHASE_GRACE + 11.0);
+    assert_eq!(app.align, None);
 }
 
 #[test]

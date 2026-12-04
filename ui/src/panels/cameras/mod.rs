@@ -30,7 +30,7 @@
 //! single line under the live views reads out the values and each camera's
 //! measured rate and pose time.
 
-mod align;
+pub(crate) mod align;
 mod live;
 mod pane;
 mod shot;
