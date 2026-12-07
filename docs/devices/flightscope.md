@@ -1,6 +1,6 @@
 # FlightScope Mevo+ / Mevo Gen2 / Xi / X2
 
-**Status: Supported** (Mevo+, Mevo Gen2, Xi; X2 beta) — decoded by
+**Status: Supported** (Mevo+, Mevo Gen2, Xi; X2 alpha, untested) — decoded by
 [ironsight](https://crates.io/crates/ironsight) over the device's binary TCP
 protocol on port 5100.
 
@@ -9,7 +9,7 @@ Driver: [ironsight](https://github.com/divotmaker/ironsight)
 
 All four use the same `[mevo.N]` device. flighthook detects which one it is
 talking to when it connects. See [FlightScope Xi](#flightscope-xi) and
-[FlightScope X2](#flightscope-x2-beta) for how they differ.
+[FlightScope X2](#flightscope-x2-alpha-untested) for how they differ.
 
 Connect over the launch monitor's WiFi network. A Mevo+ or Mevo Gen2 reports
 its SSID during the handshake, and flighthook uses that as the FRP device
@@ -422,7 +422,7 @@ effect on a Mevo+ or Mevo Gen2, which report a single spin value.
 to its **Pitching** shot type. To compare short shots with FS Golf, use its
 Pitching mode.
 
-## FlightScope X2 (beta)
+## FlightScope X2 (alpha, untested)
 
 Connects through ironsight like the Mevo+; it has not yet run against a real
 X2. Feedback welcome on
@@ -431,7 +431,7 @@ X2. Feedback welcome on
 Add it as a normal `[mevo.N]` device; the X2 uses the same address and port
 (`192.168.2.1:5100`). flighthook recognizes it during the handshake and shows
 it as **FlightScope X2**. It takes the Mevo+'s settings and has no camera.
-Only `limited_flight` is tested on the X2. Ball speed, club speed, launch
+Only `limited_flight` has been worked out for the X2. Ball speed, club speed, launch
 angles, total spin, attack angle, club path and swing plane match what FS
 Golf displays; on the driver, the spin axis and the flight numbers (carry,
 apex, flight time) are the device's own and can differ from FS Golf's.
