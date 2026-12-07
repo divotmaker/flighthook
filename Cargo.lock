@@ -2260,9 +2260,9 @@ dependencies = [
 
 [[package]]
 name = "ironsight"
-version = "0.9.1-rc2"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3202fc1cf9c7762516a41c7dff4c70cee33e14856f8e3b7606c4b2e87bc7225d"
+checksum = "f3ed8c8cba4d0fc6bf3bf6150879fbf2a81e35858b548a1b988706cde2578a11"
 dependencies = [
  "flightrelay",
  "serde",
