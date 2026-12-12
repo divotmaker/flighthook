@@ -7,7 +7,7 @@ use super::*;
 /// device settings now in the driver's, and write back the same JSON.
 #[test]
 fn a_saved_mevo_section_reads_and_writes_as_before() {
-    let card = r#"{"name":"Mevo WiFi","address":"192.168.2.1:5100","ball_type":1,"tee_height":"1.5in","range":"8ft","surface_height":"0in","track_pct":80.0,"use_estimated":false,"camera_mode":"standard","environment":"outdoor","spin_source":"auto","launch_only_spin":120.0,"impact_lead_s":0.25}"#;
+    let card = r#"{"name":"Mevo WiFi","address":"192.168.2.1:5100","ball_type":1,"tee_height":"1.5in","range":"8ft","surface_height":"0in","track_pct":80.0,"use_estimated":false,"environment":"outdoor","spin_source":"auto","launch_only_spin":120.0,"impact_lead_s":0.25}"#;
     let section: MevoSection = serde_json::from_str(card).unwrap();
     assert_eq!(section.name, "Mevo WiFi");
     assert_eq!(section.launch_only_spin, 120.0);
@@ -20,7 +20,6 @@ fn a_saved_mevo_section_reads_and_writes_as_before() {
     assert_eq!(d.surface_height, Some(Distance::Inches(0.0)));
     assert_eq!(d.track_pct, Some(80.0));
     assert_eq!(d.use_estimated, Some(false));
-    assert_eq!(d.camera_mode, Some(CameraMode::Standard));
     assert_eq!(d.environment, Some(FlightScopeEnvironment::Outdoor));
     assert_eq!(d.spin_source, SpinSource::Auto);
     for json in [
@@ -37,13 +36,44 @@ fn a_saved_mevo_section_reads_and_writes_as_before() {
     }
 }
 
+/// A section with a `camera_mode` key (any mode) still loads; the key is
+/// dropped, is not written back, and the driver runs the camera in
+/// standard mode.
+#[test]
+fn a_camera_mode_key_is_accepted_and_ignored() {
+    for mode in ["standard", "fusion", "raw_fusion"] {
+        let json =
+            format!(r#"{{"name":"Mevo","address":"192.168.2.1:5100","camera_mode":"{mode}"}}"#);
+        let section: MevoSection = serde_json::from_str(&json).expect(mode);
+        assert_eq!(section.driver.camera_mode, None, "{mode}");
+        assert_eq!(
+            section.driver_settings().camera_mode,
+            Some(CameraMode::Standard),
+            "{mode}"
+        );
+        assert_eq!(
+            serde_json::to_value(&section).unwrap(),
+            serde_json::json!({"name": "Mevo", "address": "192.168.2.1:5100"}),
+            "{mode}"
+        );
+        let config: FlighthookConfig =
+            serde_json::from_str(&format!(r#"{{"mevo":{{"0":{json}}}}}"#)).expect(mode);
+        assert_eq!(config.mevo["0"].driver.camera_mode, None, "{mode}");
+    }
+    let mut section = MevoSection::default();
+    section.driver.camera_mode = Some(CameraMode::RawFusion);
+    assert_eq!(
+        section.driver_settings().camera_mode,
+        Some(CameraMode::Standard)
+    );
+}
+
 /// Unset settings take the driver's defaults and are not written; a new
 /// card's section states the defaults it shows, as before.
 #[test]
 fn unset_settings_are_left_out() {
     let s: MevoSection = serde_json::from_str(r#"{"name":"Mevo"}"#).unwrap();
     assert_eq!(s.driver, MevoConfig::default());
-    assert_eq!(s.driver.camera_mode(), CameraMode::Standard);
     assert_eq!(
         s.driver.environment(),
         FlightScopeEnvironment::LimitedFlight

@@ -673,8 +673,9 @@ fn an_r10_section_file_from_0_1_24_loads_unchanged() {
 /// camera timing; one that is off with its settings by hand) load into
 /// the same values, the device settings now in the driver's, with no
 /// device error; the file is rewritten once, only to give its actors ids
-/// (the global club lists go: no Open Connect card takes them), with a
-/// backup, and the saved form round-trips.
+/// and drop `camera_mode` (the camera always runs in standard mode; the
+/// global club lists go: no Open Connect card takes them), with a backup,
+/// and the saved form round-trips.
 #[test]
 fn a_mevo_section_file_from_0_1_24_loads_unchanged() {
     let body = "\n\
@@ -710,7 +711,13 @@ fn a_mevo_section_file_from_0_1_24_loads_unchanged() {
                     enabled = false\n\
                     address = \"192.168.2.1:5100\"\n\
                     camera_mode = \"raw_fusion\"\n";
-    let expected = format!("default_units = \"imperial\"\n{body}");
+    let expected = format!(
+        "default_units = \"imperial\"\n{}",
+        body.lines()
+            .filter(|line| !line.starts_with("camera_mode"))
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    );
     let text = format!("default_units = \"imperial\"\n{GLOBAL_CLUB_LISTS}{body}");
     let (dir, path) = config_dir(&text);
     let (config, error) = load(&path);
@@ -730,10 +737,7 @@ fn a_mevo_section_file_from_0_1_24_loads_unchanged() {
     );
     assert_eq!(card.driver.track_pct, Some(80.0));
     assert_eq!(card.driver.use_estimated, Some(false));
-    assert_eq!(
-        card.driver.camera_mode,
-        Some(flighthook::CameraMode::Standard)
-    );
+    assert_eq!(card.driver.camera_mode, None);
     assert_eq!(
         card.driver.environment,
         Some(flighthook::FlightScopeEnvironment::LimitedFlight)
@@ -754,10 +758,7 @@ fn a_mevo_section_file_from_0_1_24_loads_unchanged() {
     let off = &config.mevo["2"];
     assert!(!off.enabled);
     assert_eq!(off.driver.ball_type, None);
-    assert_eq!(
-        off.driver.camera_mode,
-        Some(flighthook::CameraMode::RawFusion)
-    );
+    assert_eq!(off.driver.camera_mode, None);
     assert_eq!(config.device_error(), None);
     assert_only_ids_added(&dir, &path, &config, &text, &expected);
     let saved = toml::to_string_pretty(&config).expect("toml");

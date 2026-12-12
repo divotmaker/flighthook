@@ -139,12 +139,14 @@ address = "127.0.0.1:921"
   `enabled`, `impact_lead_s`, `launch_only_spin`) with ironsight's driver
   settings flattened next to them (`MevoConfig`: `address`, `ball_type`,
   `tee_height`, `range`, `surface_height`, `track_pct`, `use_estimated`,
-  `camera_mode`, `environment`, `spin_source`); each driver setting is left
-  out of the file while unset (`spin_source` while `d4`), and the driver uses
-  its own default then. The driver turns them into the device's
+  `environment`, `spin_source`); each driver setting is left out of the file
+  while unset (`spin_source` while `d4`), and the driver uses its own default
+  then. The camera always runs in standard mode: the section reads a
+  `camera_mode` key and drops it, and `driver_settings()` hands the driver
+  the standard camera mode. The driver turns the settings into the device's
   configuration: on a Mevo+ or Gen2 the radar settings, on an Xi `range` and
-  `surface_height` as its radar calibration (`ball_type`, `tee_height`,
-  `track_pct` and `camera_mode` do not apply to it). Full selects a
+  `surface_height` as its radar calibration (`ball_type`, `tee_height` and
+  `track_pct` do not apply to it). Full selects a
   full-swing session in the environment's mode; on the Xi, Chipping and
   Putting select the same pitching session, so a change between them sends
   nothing. The driver's `validate()` refuses `track_pct` outside 0 to 100, a
@@ -155,9 +157,6 @@ address = "127.0.0.1:921"
   (a flight too short to read in Outdoor mode, a very short chip) is skipped
 - `environment` (`limited_flight` default / `outdoor`) -- picks the
   full-swing detection mode, on a Mevo+ and an Xi alike
-- `camera_mode` (`standard` default / `fusion` / `raw_fusion`) -- the Fusion
-  modes request the full club data set (radar club data arrives in every
-  mode), applied after the camera's warmup
 - `spin_source` (`d4` default / `e8` / `auto`), FlightScope Xi only -- `d4`
   keeps the full result's spin (D4, what FS Golf shows); `e8` takes the
   total from the early result (split into back and side by D4's axis with
@@ -335,8 +334,7 @@ pub struct GolferRecord { pub identifiers: Vec<String>, pub name: String, pub ha
 pub enum SimMode { Off, On, Force }                 // default On
 pub enum SimSurface { Fairway, Green, FirmGreen }
 pub struct WebserverSection { pub name: String, pub bind: String }
-pub struct MevoSection { pub name: String, pub enabled: bool, pub launch_only_spin: f64, pub impact_lead_s: Option<f64>, #[serde(flatten)] pub driver: MevoConfig }  // ironsight's Config: address, ball_type, tee_height, range, surface_height, track_pct, use_estimated, camera_mode: Option<CameraMode>, environment: Option<FlightScopeEnvironment> (each Option), spin_source: SpinSource
-pub enum CameraMode { Standard, Fusion, RawFusion }               // ironsight's, re-exported
+pub struct MevoSection { pub name: String, pub enabled: bool, pub launch_only_spin: f64, pub impact_lead_s: Option<f64>, #[serde(flatten)] pub driver: MevoConfig }  // ironsight's Config: address, ball_type, tee_height, range, surface_height, track_pct, use_estimated, environment: Option<FlightScopeEnvironment> (each Option), spin_source: SpinSource; camera_mode is read as unset
 pub enum FlightScopeEnvironment { LimitedFlight, Outdoor }        // ironsight's, re-exported
 pub enum SpinSource { D4, E8, Auto }                              // ironsight's, re-exported
 pub struct R10Section { pub name: String, pub enabled: bool, pub impact_lead_s: Option<f64>, #[serde(flatten)] pub driver: R10Config }  // tenover's Config: range: Option<Distance>, aim_offset_deg: Option<f64>
@@ -776,7 +774,7 @@ else the turn's golfer id as sent), its `block`, and `data` with the shot's
 `data.turn.golfer` and `data.stroke.golfer`.
 
 Every bus subscriber gets its own clone of a message, so a heavy shot's frames
-(a few hundred KiB for FlightScope Fusion with PRC data) are copied once per
+(a few hundred KiB for a FlightScope shot with PRC data) are copied once per
 consumer. Acceptable on a LAN. The shot's `video` (camera clips, beta) is
 stamped from `ShotVideo` whenever it arrives (see [Cameras and
 replay](#cameras-and-replay)) and is on `/api/shots` only: the export and
@@ -1282,9 +1280,8 @@ starts in the turn's mode, so a mode change during a reconnect is kept. A
 mode change that reaches the device reconfigures and re-arms it (`phase:
 configuring` and `ready=false`, then `measuring` and `ready=true`): at once
 when the device is armed, else once the shot in progress is done; on the Xi,
-Chipping ↔ Putting sends nothing. Hand and club don't apply. A Fusion camera
-mode goes out after the camera's 15 s warmup (timed from the handshake),
-between shots. Telemetry keys: `ready`, `tilt`, `roll`, and on a Mevo+
+Chipping ↔ Putting sends nothing. Hand and club don't apply. The camera runs
+in standard mode. Telemetry keys: `ready`, `tilt`, `roll`, and on a Mevo+
 `battery_pct`, `temp_c` and `external_power` (a Gen2's or Xi's status has
 none), each sent when it changes. A shot is `shot.trigger` (timestamped with the
 host time the driver saw it, which is when it reaches the bus), `shot.launch`
@@ -3643,8 +3640,7 @@ displayed).
   default, `192.168.2.1:5100`, shown as the hint), Ball Type, Tee Height,
   Monitor-to-Ball, Surface Height, Track %, Use Estimated Shots, Environment
   (Limited flight (sim/indoor) / Outdoor (full flight)), Spin source (Xi),
-  Launch-only spin, Camera Mode (Standard / Fusion / Raw Fusion) and Camera
-  timing. Every driver setting is on the card (`DeviceFormEntry::mevo_config`
+  Launch-only spin and Camera timing. Every driver setting is on the card (`DeviceFormEntry::mevo_config`
   builds the driver's config over the one loaded, so a field still showing
   its loaded value keeps it, set or unset); the driver's refusal (track %
   outside 0 to 100, a negative distance, an address that is not `ip:port`)

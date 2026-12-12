@@ -192,44 +192,17 @@ applies from the next shot, without reconnecting.
 
 ## Club data and camera mode
 
-Ball flight and radar club data need nothing beyond the defaults. **Every Mevo
-shot carries the device's radar club data** — club speed, attack angle and
-path, plus face angle and dynamic loft where the device provides them — in any
-camera mode, and flighthook sends it to GSPro with the shot.
+flighthook reports the club data the device measures. **Every Mevo shot
+carries the device's radar club data** — club speed, attack angle and path,
+plus face angle and dynamic loft where the device provides them — and
+flighthook sends it to GSPro with the shot. When the driver supports it,
+flighthook also sends the selected club's category to the device.
 
-**The full club data set — path, face angle, attack angle, dynamic loft, smash
-factor, swing planes — comes from the device's Fusion camera processing**,
-which is off unless you ask for it. `camera_mode` selects it:
+flighthook always runs the device's camera in standard mode. There is no camera
+mode setting; a `camera_mode` key in an existing config file is accepted and
+ignored, and is left out the next time the file is saved.
 
-| Mode | Capture | Reports |
-| --- | --- | --- |
-| `standard` (default) | 1024x768 | Ball flight + radar club data |
-| `fusion` | 1640x1232 JPEG | Ball flight + full club data |
-| `raw_fusion` | 640x480 @ 180fps | Ball flight + full club data |
-
-Two things gate the Fusion club data, and missing either produces ball flight
-and radar club data alone with no error:
-
-- **The Pro Package must be enabled on the device**, through FlightScope's own
-  app. flighthook cannot turn it on and cannot see whether it is on.
-- **The Fusion variant must match the firmware.** `raw_fusion` is for BM17.04
-  and newer, where the device's Pi does the processing itself; `fusion` is for
-  older firmware, where capture is driven from the host. If one yields no
-  Fusion club data, try the other.
-
-A Fusion mode is not applied at connect. The device's camera boots in standard
-mode and only accepts a Fusion config once that has finished, so flighthook
-waits out a 15-second warmup (counted from the end of the handshake),
-applies the config between shots, and re-arms. Expect Fusion
-club data from roughly the second shot of a session rather than the first, and a
-`camera warmup complete` line in the log when it lands.
-
-If the Mevo+ doesn't finish a Fusion camera setup (the Pro Package is off, or the
-other Fusion mode fits its firmware), flighthook shows an alert, keeps the camera
-in standard mode and arms the device anyway, so ball flight keeps working without
-Fusion club data.
-
-Face impact is not reported in any mode.
+Face impact is not reported.
 
 ## Align
 
@@ -237,8 +210,8 @@ A connected Mevo+ or Mevo Gen2 has an **Align** icon (a target) in its card's
 header. It opens the device camera's live picture with a red line down the
 center: turn the device until the line points at your target. While the view
 is open the device reads no shots (`ready` false, `phase` `aligning`). Close
-the view (**Close**, or a click outside it) and the device goes back to its
-camera mode and reads shots again. The view closes by itself if the
+the view (**Close**, or a click outside it) and the device goes back to
+standard mode and reads shots again. The view closes by itself if the
 connection drops. Closing the page or switching away ends alignment within a
 few seconds and the device is ready again. The Xi and the X2 have no Align icon. Align on the Mevo
 Gen2 has not been confirmed on hardware yet.
@@ -261,7 +234,6 @@ Add the card from Settings > Devices: the **+** after Launch monitors,
 | **Environment** | **Limited flight (sim/indoor)** for nets and simulator screens (the default), or **Outdoor (full flight)**, which needs about 40 yd of unobstructed flight. See [Environment](#environment). |
 | **Spin source (Xi)** | FlightScope Xi only: which of its two backspin values to send. **D4 (matches FS Golf)** is the default, **E8** the second value, **Auto (E8 on full swings)** uses E8 only in Full mode. A Mevo+ or Gen2 reports the same spin either way. See [Spin on the Xi](#spin-on-the-xi). |
 | **Launch-only spin** | Backspin, in rpm per mph of ball speed, for a shot the device measured launch but no spin for (very short chips on the Xi), 0 to 1000. Default 100; 0 sends the shot as the device read it. See [Launch-only chips](#launch-only-chips-beta). |
-| **Camera Mode** | **Standard (radar only)** (the default) reports ball flight and radar club data. **Raw Fusion — BM17.04+** and **Fusion — older firmware** add the full club data set and need the Pro Package on the device; pick the one that fits the firmware. See [Club data and camera mode](#club-data-and-camera-mode). |
 | **Camera timing** | Seconds from the swing's impact to the shot's report, 0 to 5, which places the cameras' clips (beta). Blank uses the default, 0 s: a FlightScope reports the shot at impact. See [Setting the camera timing](cameras.md#setting-the-camera-timing). |
 
 ## Configuration
@@ -276,7 +248,6 @@ range = "8ft"
 surface_height = "0in"
 track_pct = 80.0
 environment = "limited_flight" # limited_flight | outdoor
-camera_mode = "standard"       # standard | fusion | raw_fusion
 use_estimated = false          # true keeps estimated-only (E8) shots
 spin_source = "d4"             # d4 | e8 | auto (FlightScope Xi only)
 launch_only_spin = 100.0       # rpm per mph for launch-only chips; 0 = off
@@ -293,9 +264,9 @@ out takes the default shown above (the address `192.168.2.1:5100`).
 number) in the config file turns it off, with a warning in the log; the
 settings page and `POST /api/settings` refuse to save one.
 
-Changing the address, the environment, the camera mode, or any other device
-setting restarts the card. `spin_source` and `launch_only_spin` apply from
-the next shot without a restart.
+Changing the address, the environment, or any other device setting restarts
+the card. `spin_source` and `launch_only_spin` apply from the next shot
+without a restart.
 
 ## Shot export
 
@@ -371,7 +342,7 @@ What differs from the Mevo+:
   distance from the Xi to the ball and the height of the hitting surface),
   once per connection (defaults: 8 ft and 0 in). `ball_type`, `tee_height` and `track_pct` are not sent to the
   Xi.
-- **No camera.** `camera_mode` does not apply.
+- **No camera.** There is no Align view.
 - **No battery level.** The Xi's status does not carry a decoded battery
   level, so `battery_pct` is not reported.
 - **Two spin values.** The Xi sends two backspin values per shot, and

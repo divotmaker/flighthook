@@ -1251,7 +1251,7 @@ fn mevo_at(form: &SettingsForm) -> usize {
 #[test]
 fn mevo_settings_are_saved_as_loaded_unless_changed() {
     for json in [
-        r#"{"name":"Mevo WiFi","address":"192.168.2.1:5100","ball_type":1,"tee_height":"1.5in","range":"8ft","surface_height":"0in","track_pct":80.0,"use_estimated":false,"camera_mode":"standard","environment":"limited_flight"}"#,
+        r#"{"name":"Mevo WiFi","address":"192.168.2.1:5100","ball_type":1,"tee_height":"1.5in","range":"8ft","surface_height":"0in","track_pct":80.0,"use_estimated":false,"environment":"limited_flight"}"#,
         r#"{"name":"Xi","address":"10.0.0.7:5100","spin_source":"e8","range":"9ft"}"#,
         r#"{"name":"Garage","enabled":false}"#,
     ] {
@@ -1296,7 +1296,6 @@ fn mevo_settings_are_saved_as_loaded_unless_changed() {
     );
     assert_eq!(saved.address, None, "blank: the default address");
     assert_eq!(saved.tee_height, None, "still unset");
-    assert_eq!(saved.camera_mode, None, "still unset");
 
     let mut form = SettingsForm::default();
     let id = form
@@ -1311,8 +1310,7 @@ fn mevo_settings_are_saved_as_loaded_unless_changed() {
         serde_json::json!({
             "address": "192.168.2.1:5100", "ball_type": 1, "tee_height": "1.5in",
             "range": "8ft", "surface_height": "0in", "track_pct": 80.0,
-            "use_estimated": false, "camera_mode": "standard",
-            "environment": "limited_flight"
+            "use_estimated": false, "environment": "limited_flight"
         })
     );
 }

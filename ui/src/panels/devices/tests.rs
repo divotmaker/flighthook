@@ -4043,7 +4043,7 @@ fn a_long_body_scrolls_inside_its_card_before_the_page() {
     assert_eq!(offset, 0.0);
 
     // The wheel over the body scrolls the card, not the page.
-    wheel(&screen, &mut app, body.center(), 7.0, 6);
+    wheel(&screen, &mut app, body.center(), 3.0, 6);
     let marks = screen.frame(&mut app, Vec::new());
     let (_, _, scrolled) = screen.bodies()["mevo.0"];
     assert!(scrolled > 0.0, "the card scrolled");

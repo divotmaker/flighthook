@@ -4,9 +4,9 @@
 //! The driver owns the device: it connects over TCP, runs the handshake,
 //! configures and arms the device for the detected model in the detection
 //! mode in effect, follows mode changes (a reconfigure and re-arm when the
-//! change reaches the device), applies the Fusion camera config after the
-//! camera's warmup, and reports readiness, tilt, roll, battery, shots and
-//! the frames of each shot. The ball goes out as soon as the device's full
+//! change reaches the device), and reports readiness, tilt, roll, battery,
+//! shots and the frames of each shot. The card always runs the device's
+//! camera in standard mode. The ball goes out as soon as the device's full
 //! result arrives. The Xi's spin source is applied live, without a new
 //! session; any other setting change takes a new session (a restart).
 //!

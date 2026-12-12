@@ -31,7 +31,7 @@ use crate::panels::cards::AddPreset;
 use crate::panels::devices;
 use crate::theme;
 use crate::types::{
-    CameraListEntry, CameraMode, CameraPosition, CameraSection, Club, Distance, DistanceExt,
+    CameraListEntry, CameraPosition, CameraSection, Club, Distance, DistanceExt,
     FlightScopeEnvironment, FlighthookConfig, MevoSection, MockMonitorSection,
     OpenConnectClientSection, PureplaySection, R10Section, RandomClubSection, ReplaySection,
     ShotGrouping, SimSurface, SimulationSection, SpinSource, UnitSystem, WebserverSection,

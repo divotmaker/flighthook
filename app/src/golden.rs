@@ -1110,7 +1110,7 @@ impl Rig {
                 section(serde_json::json!({
                     "name": "Mevo+", "address": mevo.addr.to_string(), "ball_type": 1,
                     "tee_height": "1.5in", "range": "8ft", "surface_height": "0in",
-                    "track_pct": 80.0, "use_estimated": false, "camera_mode": "standard",
+                    "track_pct": 80.0, "use_estimated": false,
                     "environment": "limited_flight"
                 })),
             );

@@ -47,11 +47,20 @@ pub struct MevoSection {
     pub impact_lead_s: Option<f64>,
     /// The FlightScope driver's settings: `address`, `ball_type`,
     /// `tee_height`, `range`, `surface_height`, `track_pct`,
-    /// `use_estimated`, `camera_mode`, `environment` and `spin_source`
-    /// (see [`MevoConfig`]). Each is left out of the file while unset;
-    /// `spin_source` while it is `d4`.
-    #[serde(flatten)]
+    /// `use_estimated`, `environment` and `spin_source` (see
+    /// [`MevoConfig`]). Each is left out of the file while unset;
+    /// `spin_source` while it is `d4`. The camera always runs in standard
+    /// mode ([`DeviceSection::driver_settings`]): a `camera_mode` key is
+    /// read and dropped.
+    #[serde(flatten, deserialize_with = "mevo_driver")]
     pub driver: MevoConfig,
+}
+
+/// The FlightScope driver's settings as read, without a camera mode.
+fn mevo_driver<'de, D: serde::Deserializer<'de>>(d: D) -> Result<MevoConfig, D::Error> {
+    let mut driver = MevoConfig::deserialize(d)?;
+    driver.camera_mode = None;
+    Ok(driver)
 }
 
 impl DeviceSection for MevoSection {
@@ -60,6 +69,13 @@ impl DeviceSection for MevoSection {
 
     fn driver(&self) -> &MevoConfig {
         &self.driver
+    }
+
+    /// The driver's settings with the camera in standard mode.
+    fn driver_settings(&self) -> MevoConfig {
+        let mut driver = self.driver.clone();
+        driver.camera_mode = Some(CameraMode::Standard);
+        driver
     }
 
     fn sections(config: &FlighthookConfig) -> &std::collections::HashMap<String, Self> {

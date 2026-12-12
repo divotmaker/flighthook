@@ -195,7 +195,6 @@ pub(super) fn new_actor_entry(preset: &AddPreset, id: String) -> Option<ActorFor
             surface_height_unit: "inches".into(),
             track_pct: "80".into(),
             use_estimated: false,
-            camera_mode: CameraMode::default(),
             environment: FlightScopeEnvironment::default(),
             spin_source: SpinSource::default(),
             launch_only_spin: format_distance_value(MevoSection::DEFAULT_LAUNCH_ONLY_SPIN),
@@ -214,7 +213,6 @@ pub(super) fn new_actor_entry(preset: &AddPreset, id: String) -> Option<ActorFor
                 mevo.surface_height = Some(MEVO_SURFACE_HEIGHT);
                 mevo.track_pct = Some(flighthook::MEVO_DEFAULT_TRACK_PCT);
                 mevo.use_estimated = Some(false);
-                mevo.camera_mode = Some(CameraMode::Standard);
                 mevo.environment = Some(FlightScopeEnvironment::LimitedFlight);
                 mevo
             },

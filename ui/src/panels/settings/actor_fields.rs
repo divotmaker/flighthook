@@ -499,30 +499,6 @@ pub(crate) fn actor_fields(
                 if launch_only_spin_value(&dev.launch_only_spin).is_none() {
                     field_error(ui, "Must be a number, 0 to 1000");
                 }
-
-                // Camera Mode
-                ui.horizontal(|ui| {
-                    field_label(ui, "Camera Mode:").on_hover_text(
-                        "Standard reports ball flight and radar club data.\nFusion modes add the full club data set (path, face angle,\nattack angle, dynamic loft, smash factor, swing planes) and\nneed the Pro Package enabled on the device.\n\nWhich Fusion mode depends on firmware: Raw Fusion for\nBM17.04 and newer, Fusion for older. The wrong one yields\nno Fusion club data. Fusion is applied after a 15s camera warmup.",
-                    );
-                    egui::ComboBox::from_id_salt(format!("cam_mode_{}", dev.id))
-                        .selected_text(camera_mode_label(dev.camera_mode))
-                        .width(wide_width)
-                        .show_ui(ui, |ui| {
-                            for mode in CAMERA_MODES {
-                                if ui
-                                    .selectable_label(
-                                        dev.camera_mode == mode,
-                                        camera_mode_label(mode),
-                                    )
-                                    .clicked()
-                                {
-                                    dev.camera_mode = mode;
-                                    dev.dirty = true;
-                                }
-                            }
-                        });
-                });
             }
 
             if dev.is_trackball() {

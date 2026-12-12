@@ -36,13 +36,6 @@ pub(super) const ENVIRONMENTS: [FlightScopeEnvironment; 2] = [
 /// The FlightScope Xi spin sources, in menu order.
 pub(super) const SPIN_SOURCES: [SpinSource; 3] = [SpinSource::D4, SpinSource::E8, SpinSource::Auto];
 
-/// The FlightScope camera modes, in menu order.
-pub(super) const CAMERA_MODES: [CameraMode; 3] = [
-    CameraMode::Standard,
-    CameraMode::Fusion,
-    CameraMode::RawFusion,
-];
-
 pub(super) fn environment_label(env: FlightScopeEnvironment) -> &'static str {
     match env {
         FlightScopeEnvironment::LimitedFlight => "Limited flight (sim/indoor)",
@@ -72,15 +65,6 @@ pub(crate) fn pureplay_shots_label(shots: flighthook::PureplayShots) -> &'static
         flighthook::PureplayShots::Auto => "Auto",
         flighthook::PureplayShots::FromPureplay => "From Pureplay",
         flighthook::PureplayShots::FromFlighthook => "From flighthook",
-    }
-}
-
-pub(super) fn camera_mode_label(mode: CameraMode) -> &'static str {
-    match mode {
-        CameraMode::Standard => "Standard (radar only)",
-        CameraMode::Fusion => "Fusion — older firmware",
-        CameraMode::RawFusion => "Raw Fusion — BM17.04+",
-        _ => "Other",
     }
 }
 
@@ -155,8 +139,6 @@ pub(crate) struct DeviceFormEntry {
     pub(crate) surface_height_unit: String,
     pub(crate) track_pct: String,
     pub(crate) use_estimated: bool,
-    /// Mevo: camera mode. Fusion modes are what produce club data.
-    pub(crate) camera_mode: CameraMode,
     /// FlightScope: environment (limited flight or outdoor), which picks the
     /// full-swing detection mode.
     pub(crate) environment: FlightScopeEnvironment,
@@ -421,7 +403,6 @@ impl DeviceFormEntry {
             surface_height_unit: surf.unit_key().into(),
             track_pct: track_pct_text(d.track_pct),
             use_estimated: d.use_estimated(),
-            camera_mode: d.camera_mode(),
             environment: d.environment(),
             spin_source: d.spin_source,
             launch_only_spin: format_distance_value(s.launch_only_spin),
@@ -464,7 +445,6 @@ impl DeviceFormEntry {
             surface_height_unit: "inches".into(),
             track_pct: "80".into(),
             use_estimated: false,
-            camera_mode: CameraMode::default(),
             environment: FlightScopeEnvironment::default(),
             spin_source: SpinSource::default(),
             launch_only_spin: format_distance_value(MevoSection::DEFAULT_LAUNCH_ONLY_SPIN),
@@ -511,7 +491,6 @@ impl DeviceFormEntry {
             surface_height_unit: "inches".into(),
             track_pct: "80".into(),
             use_estimated: false,
-            camera_mode: CameraMode::default(),
             environment: FlightScopeEnvironment::default(),
             spin_source: SpinSource::default(),
             launch_only_spin: format_distance_value(MevoSection::DEFAULT_LAUNCH_ONLY_SPIN),
@@ -539,7 +518,6 @@ impl DeviceFormEntry {
             surface_height_unit: "inches".into(),
             track_pct: "80".into(),
             use_estimated: false,
-            camera_mode: CameraMode::default(),
             environment: FlightScopeEnvironment::default(),
             spin_source: SpinSource::default(),
             launch_only_spin: format_distance_value(MevoSection::DEFAULT_LAUNCH_ONLY_SPIN),
@@ -574,7 +552,6 @@ impl DeviceFormEntry {
             surface_height_unit: "inches".into(),
             track_pct: "80".into(),
             use_estimated: false,
-            camera_mode: CameraMode::default(),
             environment: FlightScopeEnvironment::default(),
             spin_source: SpinSource::default(),
             launch_only_spin: format_distance_value(MevoSection::DEFAULT_LAUNCH_ONLY_SPIN),
@@ -637,7 +614,6 @@ impl DeviceFormEntry {
             surface_height_unit: "inches".into(),
             track_pct: "80".into(),
             use_estimated: false,
-            camera_mode: CameraMode::default(),
             environment: FlightScopeEnvironment::default(),
             spin_source: SpinSource::default(),
             launch_only_spin: format_distance_value(MevoSection::DEFAULT_LAUNCH_ONLY_SPIN),
@@ -807,11 +783,6 @@ impl DeviceFormEntry {
             self.track_pct.trim().parse().ok()
         };
         config.use_estimated = pick(m.use_estimated, false, self.use_estimated);
-        config.camera_mode = if self.camera_mode == m.camera_mode() {
-            m.camera_mode
-        } else {
-            Some(self.camera_mode)
-        };
         config.environment = if self.environment == m.environment() {
             m.environment
         } else {

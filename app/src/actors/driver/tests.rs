@@ -2319,6 +2319,8 @@ fn host_keys_never_collide_with_driver_keys() {
             let mut config = flighthook::MevoConfig::example();
             config.address = Some("10.0.0.5:5100".into());
             config.spin_source = flighthook::SpinSource::Auto;
+            // The section reads no camera mode (always standard).
+            config.camera_mode = None;
             config
         },
         ..mevo.clone()

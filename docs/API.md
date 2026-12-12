@@ -1772,7 +1772,6 @@ Full persisted config (mirrors `config.toml`).
       "range": "9ft",
       "surface_height": "0in",
       "track_pct": 80.0,
-      "camera_mode": "standard",
       "environment": "limited_flight"
     }
   },
@@ -1938,9 +1937,9 @@ Full persisted config (mirrors `config.toml`).
   are emitted when no full result arrives (defaults to `false`). With it
   off, a shot the device only estimated (e.g. a flight too short to read in
   Outdoor mode, or a very short chip) is skipped
-- `camera_mode` on Mevo sections is `standard` (default), `fusion`, or
-  `raw_fusion`. The Fusion modes request the device's club-data processing and
-  are omitted from the response when unset
+- Mevo sections have no camera mode: flighthook always runs the device's
+  camera in standard mode. A `camera_mode` key in a request is accepted and
+  ignored, and never appears in a response
 - `environment` on Mevo sections is `limited_flight` (default; for nets and
   simulator screens) or `outdoor` (full flight). It sets how the device detects
   a full swing (Mevo+ and Xi). Omitted from the

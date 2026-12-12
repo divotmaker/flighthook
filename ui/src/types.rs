@@ -23,7 +23,6 @@ pub use flighthook::{
     BodyTrackingSection,
     CameraListEntry,
     CameraListResponse,
-    CameraMode,
     CameraPosition,
     CameraSection,
     // Global state types

@@ -22,7 +22,7 @@ fn section(xi: bool) -> MevoSection {
         serde_json::json!({
             "name": "Mevo WiFi", "address": "192.168.2.1:5100", "ball_type": 1,
             "tee_height": "1.5in", "range": "8ft", "surface_height": "0in", "track_pct": 80.0,
-            "use_estimated": false, "camera_mode": "standard",
+            "use_estimated": false,
             "environment": "limited_flight"
         })
     };
