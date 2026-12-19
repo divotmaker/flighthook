@@ -8,7 +8,7 @@ ping-reply Heartbeat Heartbeat { connection_state: 2, ready_state: 1, battery: 2
 == 3 simulator: RH, DR (Full)
 ping-reply Heartbeat Heartbeat { connection_state: 2, ready_state: 1, battery: 255 }
 == 4 Mevo+ full swing (Full, Any)
-BallData BallData(BallData { shot_id: 1, valid: 127, ball_speed_ms: 35.368, vla: 21.001, hla: -8.141, total_spin_rpm: 7157.0, back_spin_rpm: 7127.0, side_spin_rpm: 652.0, spin_axis_deg: 5.2270455 })
+BallData BallData(BallData { shot_id: 1, valid: 7, ball_speed_ms: 35.368, vla: 21.001, hla: -8.141, total_spin_rpm: 0.0, back_spin_rpm: 0.0, side_spin_rpm: 0.0, spin_axis_deg: 0.0 })
 ClubData ClubData(ClubData { shot_id: 1, valid: 63, club_head_speed_ms: 27.79, smash_factor: 1.272, dynamic_loft_deg: 38.74, face_angle_deg: -6.51, club_path_deg: -11.4, attack_angle_deg: -14.73, impact_point_x_mm: 0.0, impact_point_y_mm: 0.0 })
 ping-reply Heartbeat Heartbeat { connection_state: 2, ready_state: 1, battery: 255 }
 == 5 R10 full shot (Full, Any)
@@ -38,7 +38,7 @@ ClubData ClubData(ClubData { shot_id: 7, valid: 63, club_head_speed_ms: 27.79, s
 ping-reply Heartbeat Heartbeat { connection_state: 2, ready_state: 1, battery: 255 }
 # [simulation] mode = Force
 == 11 Mevo+ full swing, sim force (Full, Any)
-BallData BallData(BallData { shot_id: 8, valid: 127, ball_speed_ms: 35.368, vla: 21.001, hla: -8.141, total_spin_rpm: 7157.0, back_spin_rpm: 7127.0, side_spin_rpm: 652.0, spin_axis_deg: 5.2270455 })
+BallData BallData(BallData { shot_id: 8, valid: 7, ball_speed_ms: 35.368, vla: 21.001, hla: -8.141, total_spin_rpm: 0.0, back_spin_rpm: 0.0, side_spin_rpm: 0.0, spin_axis_deg: 0.0 })
 ClubData ClubData(ClubData { shot_id: 8, valid: 63, club_head_speed_ms: 27.79, smash_factor: 1.272, dynamic_loft_deg: 38.74, face_angle_deg: -6.51, club_path_deg: -11.4, attack_angle_deg: -14.73, impact_point_x_mm: 0.0, impact_point_y_mm: 0.0 })
 ping-reply Heartbeat Heartbeat { connection_state: 2, ready_state: 1, battery: 255 }
 == 12 R10 full shot, sim force (Full, Any)
