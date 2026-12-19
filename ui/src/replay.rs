@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use flighthook::ReplaySpeed;
 use stance::sidecar::{Sidecar, SidecarFrame};
 
 /// One camera's clip as its sidecar describes it.
@@ -116,41 +117,6 @@ pub(crate) fn start_point(tracks: &[Track], span: (u64, u64), before_s: f64) -> 
         })
 }
 
-/// Playback speed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Speed {
-    #[default]
-    Full,
-    Half,
-    Quarter,
-    Eighth,
-}
-
-impl Speed {
-    /// Every speed, in the order the control shows them.
-    pub(crate) const ALL: [Speed; 4] = [Speed::Full, Speed::Half, Speed::Quarter, Speed::Eighth];
-
-    /// The control's label.
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Speed::Full => "1×",
-            Speed::Half => "½",
-            Speed::Quarter => "¼",
-            Speed::Eighth => "⅛",
-        }
-    }
-
-    /// Host time played per second of wall time.
-    pub(crate) fn factor(self) -> f64 {
-        match self {
-            Speed::Full => 1.0,
-            Speed::Half => 0.5,
-            Speed::Quarter => 0.25,
-            Speed::Eighth => 0.125,
-        }
-    }
-}
-
 /// The playhead over a clip span.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Playback {
@@ -159,7 +125,7 @@ pub(crate) struct Playback {
     /// Where play restarts once the playhead reached the end.
     pub(crate) start: u64,
     pub(crate) playing: bool,
-    pub(crate) speed: Speed,
+    pub(crate) speed: ReplaySpeed,
     /// Playing past the end of the clip goes on from the start point
     /// instead of stopping.
     pub(crate) looping: bool,
@@ -172,7 +138,7 @@ impl Playback {
             playhead: at,
             start: at,
             playing: false,
-            speed: Speed::default(),
+            speed: ReplaySpeed::default(),
             looping: true,
         }
     }
@@ -609,17 +575,17 @@ pub(crate) mod tests {
         assert_eq!(p.playhead, 0, "paused");
         p.toggle(span);
         for (speed, ms) in [
-            (Speed::Full, 100),
-            (Speed::Half, 50),
-            (Speed::Quarter, 25),
-            (Speed::Eighth, 12),
+            (ReplaySpeed::Full, 100),
+            (ReplaySpeed::Half, 50),
+            (ReplaySpeed::Quarter, 25),
+            (ReplaySpeed::Eighth, 12),
         ] {
             p.speed = speed;
             let before = p.playhead;
             p.advance(0.1, span);
             assert_eq!((p.playhead - before) / MS, ms, "{speed:?}");
         }
-        p.speed = Speed::Full;
+        p.speed = ReplaySpeed::Full;
         p.advance(5.0, span);
         assert_eq!(p.playhead, span.1);
         assert!(!p.playing);
@@ -629,7 +595,10 @@ pub(crate) mod tests {
         assert_eq!(p.playhead, 0);
         p.seek(5000 * MS, span);
         assert_eq!(p.playhead, span.1);
-        assert_eq!(Speed::ALL.map(Speed::label), ["1×", "½", "¼", "⅛"]);
+        assert_eq!(
+            ReplaySpeed::ALL.map(ReplaySpeed::label),
+            ["1×", "½", "¼", "⅛"]
+        );
     }
 
     #[test]
@@ -714,13 +683,13 @@ pub(crate) mod tests {
         let span = (1000 * MS, 3000 * MS);
         let mut p = Playback::paused_at(1500 * MS);
         assert!(p.looping);
-        p.speed = Speed::Half;
+        p.speed = ReplaySpeed::Half;
         p.toggle(span);
         // Half speed: 3.2 s of wall time plays 1.6 s, to 3100 ms: past the end.
         p.advance(3.2, span);
         assert_eq!(p.playhead, 1500 * MS, "back at the start point");
         assert!(p.playing, "and still playing");
-        assert_eq!(p.speed, Speed::Half);
+        assert_eq!(p.speed, ReplaySpeed::Half);
         p.advance(0.2, span);
         assert_eq!(p.playhead, 1600 * MS, "at the current speed");
         // A start point at the clip start wraps there.
@@ -765,7 +734,7 @@ pub(crate) mod tests {
         crate::theme::install(&ctx);
         let _ = ctx.run(egui::RawInput::default(), |_| {});
         let font = egui::FontId::proportional(14.0);
-        for label in Speed::ALL.map(Speed::label) {
+        for label in ReplaySpeed::ALL.map(ReplaySpeed::label) {
             for c in label.chars() {
                 assert!(ctx.fonts_mut(|f| f.has_glyph(&font, c)), "{c}");
             }

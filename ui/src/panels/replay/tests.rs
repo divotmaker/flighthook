@@ -585,6 +585,39 @@ fn a_camera_that_failed_does_not_hold_the_start() {
     assert_eq!(playhead(&view) - start, 100 * MS);
 }
 
+/// A replay opens at the replay speed of the camera it plays first; a pick
+/// in the player changes only the replay on screen.
+#[test]
+fn a_replay_opens_at_its_first_cameras_speed() {
+    let t = track(1000, 10, 100, 50);
+    let span = (t.start_ns, t.end_ns());
+    let speed = |camera: &str| match camera {
+        "camera.0" => ReplaySpeed::Quarter,
+        _ => ReplaySpeed::Eighth,
+    };
+    let mut view = ReplayView::new(
+        1,
+        &shot(&["camera.0", "camera.1"]),
+        str::to_owned,
+        false,
+        0.3,
+    );
+    view.mode = BodyTrackingMode::Off;
+    view.set_speed(speed);
+    // The second camera's sidecar is in first.
+    let reply = sidecar(&view, "camera.1", &t);
+    view.reply(reply);
+    assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Quarter);
+    view.apply(ReplayAction::Speed(ReplaySpeed::Half), span, &[]);
+    view.set_speed(speed);
+    let reply = sidecar(&view, "camera.0", &t);
+    view.reply(reply);
+    assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Half);
+    // Without a saved speed it opens at full speed.
+    let (view, ..) = opened(&["camera.0"], &["camera.0"]);
+    assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Full);
+}
+
 #[test]
 fn a_pause_step_or_scrub_before_the_start_cancels_the_autoplay() {
     for action in [
@@ -614,10 +647,10 @@ fn a_pause_step_or_scrub_before_the_start_cancels_the_autoplay() {
     }
     // Speed and Loop leave the wait alone.
     let (mut view, _, span) = opened(&["camera.0"], &["camera.0"]);
-    view.apply(ReplayAction::Speed(Speed::Half), span, &[]);
+    view.apply(ReplayAction::Speed(ReplaySpeed::Half), span, &[]);
     view.apply(ReplayAction::Loop(false), span, &[]);
     let p = view.playback.as_ref().unwrap();
-    assert!(p.playing && !p.looping && p.speed == Speed::Half);
+    assert!(p.playing && !p.looping && p.speed == ReplaySpeed::Half);
     assert!(matches!(view.autoplay, Autoplay::Waiting { .. }));
 }
 

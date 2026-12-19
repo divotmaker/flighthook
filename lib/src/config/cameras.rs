@@ -33,6 +33,51 @@ pub struct ReplaySection {
     pub shot_cards: bool,
 }
 
+/// A replay's playback speed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplaySpeed {
+    #[default]
+    Full,
+    Half,
+    Quarter,
+    Eighth,
+}
+
+impl ReplaySpeed {
+    /// Every speed, in the order the speed controls show them.
+    pub const ALL: [Self; 4] = [Self::Full, Self::Half, Self::Quarter, Self::Eighth];
+
+    /// The speed control's label.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Full => "1×",
+            Self::Half => "½",
+            Self::Quarter => "¼",
+            Self::Eighth => "⅛",
+        }
+    }
+
+    /// Clip time played per second of wall time.
+    #[must_use]
+    pub fn factor(self) -> f64 {
+        match self {
+            Self::Full => 1.0,
+            Self::Half => 0.5,
+            Self::Quarter => 0.25,
+            Self::Eighth => 0.125,
+        }
+    }
+
+    /// True at full speed, the default.
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
+    pub fn is_full(&self) -> bool {
+        *self == Self::Full
+    }
+}
+
 pub(super) fn default_keep_shots() -> u32 {
     ReplaySection::DEFAULT_KEEP_SHOTS
 }
@@ -549,6 +594,10 @@ pub struct CameraSection {
     /// to [`MAX_CAMERA_ANGLE_DEG`]. Absent is 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_deg: Option<f64>,
+    /// The speed a replay of this camera's clip opens at. Defaults to full
+    /// speed.
+    #[serde(default, skip_serializing_if = "ReplaySpeed::is_full")]
+    pub replay_speed: ReplaySpeed,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -580,6 +629,7 @@ impl Default for CameraSection {
             rotation_deg: 0,
             yaw_deg: None,
             pitch_deg: None,
+            replay_speed: ReplaySpeed::Full,
         }
     }
 }

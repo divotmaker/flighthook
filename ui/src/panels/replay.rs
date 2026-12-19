@@ -19,11 +19,11 @@ use crate::app::FlighthookApp;
 use crate::net::{self, ReplayReply};
 use crate::panels::{devices, impact};
 use crate::replay::{
-    ByteCache, Lru, Playback, Speed, Track, Window, card_pixels, crop, crop_scale, decode,
-    window_for,
+    ByteCache, Lru, Playback, Track, Window, card_pixels, crop, crop_scale, decode, window_for,
 };
 use crate::theme;
 use crate::types::{BodyTrackingMode, CameraPosition, ShotRow, ShotVideo};
+use flighthook::ReplaySpeed;
 
 /// Decoded frames the replay keeps as textures.
 const TEXTURES: usize = 32;
@@ -331,6 +331,8 @@ pub(crate) struct ReplayView {
     cameras: Vec<Camera>,
     /// Seconds before the estimated impact where the playhead starts.
     start_before_impact_s: f64,
+    /// The speed it opens at: its first camera's replay speed.
+    speed: ReplaySpeed,
     pub(crate) playback: Option<Playback>,
     autoplay: Autoplay,
     /// Decoded frames by (camera, frame).
@@ -379,6 +381,7 @@ impl ReplayView {
             shot_number: shot.shot_number,
             cameras,
             start_before_impact_s,
+            speed: ReplaySpeed::Full,
             playback: None,
             autoplay: Autoplay::Waiting { since: None },
             textures: Lru::new(if small { TEXTURES_SMALL } else { TEXTURES }),
@@ -403,6 +406,14 @@ impl ReplayView {
     pub(crate) fn set_rotations(&mut self, rotation: impl Fn(&ShotVideo) -> u16) {
         for cam in &mut self.cameras {
             cam.rotation = rotation(&cam.video);
+        }
+    }
+
+    /// Open at `speed` of its first camera (by actor id), the camera it
+    /// plays first. The speed on screen is the player's own once it opened.
+    pub(crate) fn set_speed(&mut self, speed: impl Fn(&str) -> ReplaySpeed) {
+        if let Some(cam) = self.cameras.first() {
+            self.speed = speed(&cam.video.camera);
         }
     }
 
@@ -531,6 +542,7 @@ impl ReplayView {
                     let at = crate::replay::start_point(&tracks, span, self.start_before_impact_s);
                     let mut playback = Playback::paused_at(at);
                     playback.playing = true;
+                    playback.speed = self.speed;
                     self.playback = Some(playback);
                 }
             }
@@ -738,7 +750,7 @@ enum ReplayAction {
     Close,
     Toggle,
     Step(bool),
-    Speed(Speed),
+    Speed(ReplaySpeed),
     Loop(bool),
     Seek(u64),
 }
@@ -1072,12 +1084,15 @@ impl ReplayView {
                     }
                 }
                 ui.add_space(8.0);
-                let labels = Speed::ALL.map(Speed::label);
-                let selected = Speed::ALL.iter().position(|s| *s == p.speed).unwrap_or(0);
+                let labels = ReplaySpeed::ALL.map(ReplaySpeed::label);
+                let selected = ReplaySpeed::ALL
+                    .iter()
+                    .position(|s| *s == p.speed)
+                    .unwrap_or(0);
                 let speed = theme::segmented(ui, &labels, selected, None);
                 devices::mark(ui, || format!("{prefix}:speed"), &speed.response);
                 if let Some(i) = speed.inner {
-                    action = Some(ReplayAction::Speed(Speed::ALL[i]));
+                    action = Some(ReplayAction::Speed(ReplaySpeed::ALL[i]));
                 }
                 if portrait {
                     // Loop on the row under the transport.
@@ -1206,6 +1221,7 @@ impl FlighthookApp {
             return;
         };
         view.set_rotations(|v| settings.saved_rotation(&v.camera).unwrap_or(v.rotation));
+        view.set_speed(|camera| settings.saved_replay_speed(camera).unwrap_or_default());
         let timeline = view.prepare(ctx, &self.pending, true, mode);
 
         // As wide as the screen allows, unless the pictures would be taller
@@ -1308,6 +1324,7 @@ impl FlighthookApp {
         let grades_key = settings.grades_key(golfer);
         let view = self.shot_player.as_mut()?;
         view.set_rotations(|v| settings.saved_rotation(&v.camera).unwrap_or(v.rotation));
+        view.set_speed(|camera| settings.saved_replay_speed(camera).unwrap_or_default());
         view.set_grades_key(&grades_key);
         let timeline = view.prepare(&ctx, &self.pending, active, mode);
         // The playhead the pictures below are drawn at.

@@ -2779,7 +2779,8 @@ fn camera_latency_saves_and_is_validated() {
 }
 
 #[test]
-fn rotation_yaw_and_pitch_are_on_a_camera_card_save_and_are_validated() {
+fn rotation_yaw_pitch_and_replay_speed_are_on_a_camera_card_save_and_are_validated() {
+    use flighthook::ReplaySpeed;
     let screen = Screen::new();
     let id = "camera.0";
     let mut app = app_with_camera();
@@ -2878,6 +2879,29 @@ fn rotation_yaw_and_pitch_are_on_a_camera_card_save_and_are_validated() {
     }
     device(&mut app, id).cam.yaw = String::new();
     device(&mut app, id).cam.pitch = String::new();
+    // A replay speed pill, at the bottom of the body: saved with the
+    // camera, left out of the file at full speed.
+    assert!(
+        serde_json::to_value(section(&app))
+            .unwrap()
+            .get("replay_speed")
+            .is_none()
+    );
+    screen.frame(
+        &mut app,
+        vec![Event::PointerMoved(card.center()), wheel(-1000.0)],
+    );
+    let marks = screen.frame(&mut app, Vec::new());
+    let marks = screen.click_mark(
+        &mut app,
+        &marks,
+        &format!("camera_replay_speed:{id}:Eighth"),
+    );
+    assert_eq!(device(&mut app, id).cam.replay_speed, ReplaySpeed::Eighth);
+    assert!(enabled(&marks, &format!("save:{id}")));
+    let json = serde_json::to_value(section(&app)).unwrap();
+    assert_eq!(json["replay_speed"], "eighth");
+    device(&mut app, id).cam.replay_speed = ReplaySpeed::Full;
     // A rotation from a hand-edited file that is not a quarter turn: the
     // error under Rotation, at the top of the body.
     device(&mut app, id).cam.rotation = 45;
@@ -2899,6 +2923,7 @@ fn rotation_yaw_and_pitch_are_on_a_camera_card_save_and_are_validated() {
             rotation_deg: 270,
             yaw_deg: Some(-6.0),
             pitch_deg: Some(12.5),
+            replay_speed: ReplaySpeed::Quarter,
             ..Default::default()
         },
     );
@@ -2909,8 +2934,14 @@ fn rotation_yaw_and_pitch_are_on_a_camera_card_save_and_are_validated() {
         (cam.rotation, cam.yaw.as_str(), cam.pitch.as_str()),
         (270, "-6", "12.5")
     );
+    assert_eq!(cam.replay_speed, ReplaySpeed::Quarter);
     assert_eq!(app.settings.saved_rotation(id), Some(270));
     assert_eq!(app.settings.saved_rotation("camera.9"), None);
+    assert_eq!(
+        app.settings.saved_replay_speed(id),
+        Some(ReplaySpeed::Quarter)
+    );
+    assert_eq!(app.settings.saved_replay_speed("camera.9"), None);
 }
 
 #[test]

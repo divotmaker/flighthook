@@ -253,6 +253,34 @@ pub(crate) fn touch_tip_open(response: &egui::Response, tapped: bool) -> bool {
         == Some(response.id)
 }
 
+/// The tab index (0 to 8) of the number key 1 to 9 pressed this frame,
+/// without modifiers. None while a text field has the keyboard or a modal
+/// is open, so a number typed into a field stays there.
+fn number_key(ctx: &egui::Context) -> Option<usize> {
+    const KEYS: [egui::Key; 9] = [
+        egui::Key::Num1,
+        egui::Key::Num2,
+        egui::Key::Num3,
+        egui::Key::Num4,
+        egui::Key::Num5,
+        egui::Key::Num6,
+        egui::Key::Num7,
+        egui::Key::Num8,
+        egui::Key::Num9,
+    ];
+    let (focused, modal) = ctx.memory(|m| (m.focused(), m.top_modal_layer()));
+    let typing = focused.is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
+    if typing || modal.is_some() {
+        return None;
+    }
+    ctx.input(|i| {
+        if !i.modifiers.is_none() {
+            return None;
+        }
+        KEYS.iter().position(|k| i.key_pressed(*k))
+    })
+}
+
 /// The 40 px hit area at `rect`, enabled or not, named for the tests.
 fn hit(ui: &mut egui::Ui, rect: Rect, name: &str, enabled: bool) -> egui::Response {
     // A child that takes no room in the bar's own layout.
@@ -736,6 +764,10 @@ impl FlighthookApp {
             ),
             ("log", "Log", &icons::NAV_LOG, self.active_tab == Tab::Log),
         ];
+        // Keys 1 to 9 pick the shown tabs in order, as a click would.
+        let pressed = number_key(ui.ctx())
+            .and_then(|n| items.get(n))
+            .map(|(key, ..)| *key);
         let (button, gap, mut x) = if tabs {
             (vec2(bar.width() / 4.0, TOUCH_TARGET), 0.0, bar.left())
         } else {
@@ -779,7 +811,7 @@ impl FlighthookApp {
                 label
             };
             let response = tip(response, text);
-            if response.clicked() {
+            if response.clicked() || (usable && pressed == Some(key)) {
                 match key {
                     "shots" => {
                         self.active_tab = Tab::Shots;

@@ -2048,6 +2048,8 @@ Full persisted config (mirrors `config.toml`).
   tilt down from level. Omitted when unset (0). A save with a value outside
   that range or not finite is rejected with `400`; one in the config file is
   not used. Changes apply at once without reopening the camera
+- `camera` sections take an optional `replay_speed`: `"full"`, `"half"`, `"quarter"` or `"eighth"`, the speed a
+  replay of the camera's clip opens at in the UI. Omitted at `"full"`
 - `dot_bottom_to_face_center_mm` on Square sections overrides allsquare's built-in
   per-club face impact calibration (distance from the bottom edge of the
   sticker's dot down to face center, in mm). Keyed the same way `club` is. Omitted when no

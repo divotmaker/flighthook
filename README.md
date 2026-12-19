@@ -483,7 +483,7 @@ cameras side by side and a scrubber that
 marks the impact (gold) and where playback starts (green, 2 s before the
 impact by default). It loops until you turn **Loop** off; pause, step frame
 by frame, slow it to ½, ¼ or ⅛, or download a camera's clip as an AVI with
-the download icon next to its name.
+the download icon next to its name. Each camera's **Replay speed** setting is the speed its replays open at.
 
 - FlightScope monitors report a shot at impact. For the others the impact is
   estimated a fixed time before their report (beta); each monitor
@@ -554,7 +554,8 @@ monitors that miss short chips.
 
 The header runs across the top of every tab. On the left, four icons pick the
 tab: **Shots**, **Cameras** (hover text points to Settings while no camera is added),
-**Settings** and **Log**. On the right, by role, from the left:
+**Settings** and **Log**. Keys **1** to **4** pick the same tabs, in that order, unless a text field has the keyboard.
+On the right, by role, from the left:
 
 - **Energy**: the batteries of the devices that report one. It shows only
   when there is one to show.

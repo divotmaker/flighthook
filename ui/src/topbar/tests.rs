@@ -1823,3 +1823,85 @@ fn an_unknown_golfer_is_numbered_the_same_wherever_it_is_named() {
         "Unknown golfer 1"
     );
 }
+
+/// Number keys 1 to 9 pick the tabs in the order shown, as a click would:
+/// a key past the last tab, a key with a modifier, a disabled tab's key
+/// and a key typed into a focused text field change nothing.
+#[test]
+fn number_keys_pick_the_shown_tabs_in_order() {
+    // One pass with key `k` pressed and released, `modifiers` held, and a
+    // text field under the bar that takes the focus when `field` is set.
+    let run = |ctx: &egui::Context, app: &mut FlighthookApp, k, modifiers, field: bool| {
+        let mut text = String::new();
+        for events in [
+            Vec::new(),
+            [true, false]
+                .map(|pressed| Event::Key {
+                    key: k,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                })
+                .to_vec(),
+        ] {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0))),
+                modifiers,
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                app.render_header_in_test(ctx);
+                if field {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.text_edit_singleline(&mut text).request_focus();
+                    });
+                }
+            });
+        }
+        (app.active_tab, app.shots_pane)
+    };
+    let none = egui::Modifiers::NONE;
+    let mut app = bar_app(0);
+    let mut config = app.settings.saved_config_ref().cloned().unwrap();
+    config.camera.insert(
+        "0".into(),
+        flighthook::CameraSection {
+            camera: flighthook::CameraSection::TEST_PATTERN.into(),
+            ..Default::default()
+        },
+    );
+    app.settings.load_from(&config);
+    app.cameras_supported = true;
+    let (ctx, _) = settled(&mut app, 1600.0);
+    use egui::Key::{Num1, Num2, Num3, Num4, Num5, Num9};
+    assert_eq!(run(&ctx, &mut app, Num3, none, false).0, Tab::Devices);
+    assert_eq!(run(&ctx, &mut app, Num4, none, false).0, Tab::Log);
+    assert_eq!(
+        run(&ctx, &mut app, Num2, none, false),
+        (Tab::Shots, ShotsPane::Cameras)
+    );
+    assert_eq!(
+        run(&ctx, &mut app, Num1, none, false),
+        (Tab::Shots, ShotsPane::Data)
+    );
+    for k in [Num5, Num9] {
+        assert_eq!(run(&ctx, &mut app, k, none, false).0, Tab::Shots, "{k:?}");
+    }
+    let ctrl = egui::Modifiers::CTRL;
+    assert_eq!(run(&ctx, &mut app, Num4, ctrl, false).0, Tab::Shots);
+    // A number typed into a field stays there.
+    assert_eq!(run(&ctx, &mut app, Num4, none, true).0, Tab::Shots);
+
+    // Without a camera the Cameras tab is shown disabled: its key does
+    // nothing, the keys after it still pick theirs.
+    let mut app = bar_app(0);
+    let (ctx, p) = settled(&mut app, 1600.0);
+    assert!(!p.enabled("nav:cameras"));
+    assert_eq!(
+        run(&ctx, &mut app, Num2, none, false),
+        (Tab::Shots, ShotsPane::Data)
+    );
+    assert_eq!(run(&ctx, &mut app, Num3, none, false).0, Tab::Devices);
+}

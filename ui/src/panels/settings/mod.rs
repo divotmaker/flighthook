@@ -39,5 +39,5 @@ use crate::types::{
 use flighthook::ClubExt;
 use flighthook::{
     BodyTrackingMode, BodyTrackingSection, DriverConfig, MevoConfig, MockConfig, PoseModel,
-    SimMode, SquareConfig,
+    ReplaySpeed, SimMode, SquareConfig,
 };
