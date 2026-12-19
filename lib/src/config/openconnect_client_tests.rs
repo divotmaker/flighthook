@@ -183,7 +183,7 @@ fn every_field() -> FlighthookConfig {
             rotation_deg: 270,
             yaw_deg: Some(-7.5),
             pitch_deg: Some(12.0),
-            replay_speed: Some(ReplaySpeed::Half),
+            card_replay_speed: Some(ReplaySpeed::Half),
         }),
     }
 }

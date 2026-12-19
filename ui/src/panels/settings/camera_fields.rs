@@ -45,7 +45,7 @@ pub(super) fn camera_timing_field(ui: &mut egui::Ui, dev: &mut DeviceFormEntry, 
 
 /// A camera card's fields: Camera, then Rotation (in sight without
 /// scrolling, for a quick setup), Position, Video mode, Latency, Yaw,
-/// Pitch and Replay speed. Returns whether the camera list was asked to
+/// Pitch and Card replay speed. Returns whether the camera list was asked to
 /// refresh.
 pub(super) fn camera_fields(
     ui: &mut egui::Ui,
@@ -280,7 +280,7 @@ pub(super) fn camera_fields(
     let mut speed_pills = |ui: &mut egui::Ui| {
         let selected = speeds
             .iter()
-            .position(|s| *s == dev.cam.replay_speed)
+            .position(|s| *s == dev.cam.card_replay_speed)
             .unwrap_or(0);
         let toggle = theme::segmented_pills(ui, &labels, selected, None, theme::PILL_FONT);
         devices::mark(
@@ -300,9 +300,9 @@ pub(super) fn camera_fields(
             );
         }
         if let Some(speed) = clicked.map(|i| speeds[i])
-            && speed != dev.cam.replay_speed
+            && speed != dev.cam.card_replay_speed
         {
-            dev.cam.replay_speed = speed;
+            dev.cam.card_replay_speed = speed;
             dev.dirty = true;
         }
     };
@@ -312,7 +312,7 @@ pub(super) fn camera_fields(
         + theme::segmented_width(ui, &labels, theme::PILL_FONT)
         <= ui.available_width();
     ui.horizontal(|ui| {
-        field_label(ui, "Replay speed:");
+        field_label(ui, "Card replay speed:");
         if beside {
             speed_pills(ui);
         }

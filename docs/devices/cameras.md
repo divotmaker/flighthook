@@ -56,7 +56,7 @@ mode = "auto"              # or e.g. "1280x720@120"
 # rotation_deg = 0         # 0, 90, 180 or 270: turns the picture clockwise
 # yaw_deg = 0              # degrees off square, -30 to 30
 # pitch_deg = 0            # degrees tilted down from level, -30 to 30
-# replay_speed = "half"    # full | half | quarter | eighth: this camera's card in the Cards view; absent follows the replay speed
+# card_replay_speed = "half" # full | half | quarter | eighth: this camera's card in the Cards view; absent follows the replay speed
 
 # optional; shown at its defaults
 [replay]
@@ -93,7 +93,7 @@ Settings, Cameras holds one card per camera, then the **Replay** and
 | **Latency** | Seconds a frame is old when it arrives, 0 to 10. Blank is 0. Set it for a camera that delivers its frames late, such as a buffered network stream. See [Camera latency](#camera-latency). |
 | **Yaw** | How far the camera points off square, -30 to 30 degrees; positive points to the right of the target line for a right-hander. Blank is 0. |
 | **Pitch** | How far the camera tilts down from level, -30 to 30 degrees. Blank is 0. |
-| **Replay speed** | The speed this camera's card in the Shots tab's Cards view loops its clip at: **Default** (the default) follows the replay speed in use, or 1×, ½, ¼ or ⅛. Replays are not affected. See [Replay](#replay). |
+| **Card replay speed** | The speed this camera's card in the Shots tab's Cards view loops its clip at: **Default** (the default) follows the replay speed in use, or 1×, ½, ¼ or ⅛. Replays are not affected. See [Replay](#replay). |
 
 While the camera runs, its page shows the live view, for aiming it.
 
@@ -186,7 +186,7 @@ In the Cards view, each connected camera can also have a card beside the
 range bars, when the window has room (click a card to cycle what it shows).
 It loops the shown shot's clip from that camera, cropped to fill the
 card, from the same start point to the end of the clip. It plays at the
-camera's **Replay speed** on its camera card; at **Default** it plays at the
+camera's **Card replay speed** on its camera card; at **Default** it plays at the
 speed a replay would open at now (the Replay card's **Replay speed**, or the
 speed last picked in a replay). A new speed applies to a clip already
 looping. Untick **Show video

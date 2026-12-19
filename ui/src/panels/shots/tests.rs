@@ -4335,7 +4335,7 @@ fn a_speed_picked_in_a_replay_is_the_next_replays_and_is_not_saved() {
     );
 }
 
-/// A Cards view camera card loops at its camera's saved `replay_speed`; a
+/// A Cards view camera card loops at its camera's saved `card_replay_speed`; a
 /// camera without one follows the session speed, also after a pick in a
 /// player. The players ignore the cameras' speeds.
 #[test]
@@ -4352,7 +4352,7 @@ fn a_card_clip_plays_at_its_cameras_speed_else_the_session_speed() {
             index.into(),
             CameraSection {
                 camera: CameraSection::TEST_PATTERN.into(),
-                replay_speed: speed,
+                card_replay_speed: speed,
                 ..Default::default()
             },
         );

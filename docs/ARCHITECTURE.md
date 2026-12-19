@@ -3679,11 +3679,11 @@ displayed).
   pills, marks `camera_rotation:<id>` and `camera_rotation:<id>:<deg>`;
   right under the camera, so it shows without scrolling), Position, Video mode, Latency, Yaw (`camera_yaw:<id>`, with the
   sign in words under it), Pitch (`camera_pitch:<id>`), the angles' range
-  under them while out of range, and Replay speed (`[camera.N]
-  replay_speed`, `Option<ReplaySpeed>`: a `Default | 1× | ½ | ¼ | ⅛` pill row
+  under them while out of range, and Card replay speed (`[camera.N]
+  card_replay_speed`, `Option<ReplaySpeed>`: a `Default | 1× | ½ | ¼ | ⅛` pill row
   beside its label when it fits (`theme::segmented_width`), else on the line under it, marks `camera_replay_speed:<id>` and
   `camera_replay_speed:<id>:<Default|Full|Half|Quarter|Eighth>`; `Default` is
-  `None`). The body scrolls to Yaw, Pitch and Replay speed. Save needs a camera, a mode
+  `None`). The body scrolls to Yaw, Pitch and Card replay speed. Save needs a camera, a mode
   and every value in range. They are left out of the
   Open Connect clients' routing dropdowns. While the camera is
   connected and its page is on screen (not scrolled away, not another page,
@@ -4223,7 +4223,7 @@ A **camera card** (beta, `ui/src/panels/replay.rs` `CardClip`) shows the
 camera's name (its `[camera.N]` `name`) in capitals in its top-left (the face impact readout's
 font and size) and, under it, the shown shot's clip from that camera:
 playing at `SettingsForm::card_replay_speed`: the camera's saved
-`replay_speed`, else the session speed `SettingsForm::replay_speed`, set on
+`card_replay_speed`, else the session speed `SettingsForm::replay_speed`, set on
 the card every screen update (`CardClip::set_speed`), so a change reaches a
 clip already looping; the replay players use only the session speed. It loops from the replay's start point (`[replay]
 start_before_impact_s` before the impact, `replay::start_point`) to the end

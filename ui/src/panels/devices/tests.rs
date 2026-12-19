@@ -2914,7 +2914,7 @@ fn rotation_yaw_and_pitch_are_on_a_camera_card_save_and_are_validated() {
 }
 
 #[test]
-fn a_camera_cards_replay_speed_saves_with_the_card_and_is_absent_at_default() {
+fn a_camera_card_replay_speed_saves_with_the_card_and_is_absent_at_default() {
     use flighthook::ReplaySpeed;
     let screen = Screen::new();
     let id = "camera.0";
@@ -2924,8 +2924,8 @@ fn a_camera_cards_replay_speed_saves_with_the_card_and_is_absent_at_default() {
     let section = |app: &FlighthookApp| {
         serde_json::to_value(&app.settings.build_actor_request(id).camera["0"]).unwrap()
     };
-    assert_eq!(device(&mut app, id).cam.replay_speed, None);
-    assert!(section(&app).get("replay_speed").is_none());
+    assert_eq!(device(&mut app, id).cam.card_replay_speed, None);
+    assert!(section(&app).get("card_replay_speed").is_none());
     // The row is at the bottom of the body: Default, then the speeds.
     let wheel = Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
@@ -2950,11 +2950,11 @@ fn a_camera_cards_replay_speed_saves_with_the_card_and_is_absent_at_default() {
         &format!("camera_replay_speed:{id}:Eighth"),
     );
     assert_eq!(
-        device(&mut app, id).cam.replay_speed,
+        device(&mut app, id).cam.card_replay_speed,
         Some(ReplaySpeed::Eighth)
     );
     assert!(enabled(&marks, &format!("save:{id}")));
-    assert_eq!(section(&app)["replay_speed"], "eighth");
+    assert_eq!(section(&app)["card_replay_speed"], "eighth");
     // A click marks the card dirty, which moves the body: fresh marks.
     screen.frame(&mut app, Vec::new());
     let marks = screen.frame(&mut app, Vec::new());
@@ -2963,11 +2963,11 @@ fn a_camera_cards_replay_speed_saves_with_the_card_and_is_absent_at_default() {
         &marks,
         &format!("camera_replay_speed:{id}:Default"),
     );
-    assert_eq!(device(&mut app, id).cam.replay_speed, None);
-    assert!(section(&app).get("replay_speed").is_none());
+    assert_eq!(device(&mut app, id).cam.card_replay_speed, None);
+    assert!(section(&app).get("card_replay_speed").is_none());
     let marks = screen.frame(&mut app, Vec::new());
     screen.click_mark(&mut app, &marks, &format!("camera_replay_speed:{id}:Full"));
-    assert_eq!(section(&app)["replay_speed"], "full");
+    assert_eq!(section(&app)["card_replay_speed"], "full");
 
     // A saved speed loads back, and is the camera's card speed; another
     // camera's is the session speed.
@@ -2977,14 +2977,14 @@ fn a_camera_cards_replay_speed_saves_with_the_card_and_is_absent_at_default() {
         "0".into(),
         flighthook::CameraSection {
             camera: flighthook::CameraSection::TEST_PATTERN.into(),
-            replay_speed: Some(ReplaySpeed::Quarter),
+            card_replay_speed: Some(ReplaySpeed::Quarter),
             ..Default::default()
         },
     );
     let mut app = FlighthookApp::with_pending(net::new_pending());
     app.settings.load_from(&config);
     assert_eq!(
-        device(&mut app, id).cam.replay_speed,
+        device(&mut app, id).cam.card_replay_speed,
         Some(ReplaySpeed::Quarter)
     );
     assert_eq!(app.settings.card_replay_speed(id), ReplaySpeed::Quarter);

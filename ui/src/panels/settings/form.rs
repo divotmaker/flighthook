@@ -497,13 +497,13 @@ impl SettingsForm {
     }
 
     /// The speed the Cards view's camera card of camera `actor` (e.g.
-    /// `camera.0`) loops its clip at: the camera's saved `replay_speed`,
+    /// `camera.0`) loops its clip at: the camera's saved `card_replay_speed`,
     /// else [`Self::replay_speed`].
     pub(crate) fn card_replay_speed(&self, actor: &str) -> ReplaySpeed {
         actor
             .strip_prefix("camera.")
             .and_then(|index| self.original_config.as_ref()?.camera.get(index))
-            .and_then(|section| section.replay_speed)
+            .and_then(|section| section.card_replay_speed)
             .unwrap_or(self.replay_speed)
     }
 
@@ -1167,7 +1167,7 @@ pub(super) fn apply_actor_to_config(
                             rotation_deg: dev.cam.rotation,
                             yaw_deg: angle_value(&dev.cam.yaw).flatten(),
                             pitch_deg: angle_value(&dev.cam.pitch).flatten(),
-                            replay_speed: dev.cam.replay_speed,
+                            card_replay_speed: dev.cam.card_replay_speed,
                         },
                     );
                 }
