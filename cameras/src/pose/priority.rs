@@ -1,9 +1,10 @@
 //! Below-normal CPU priority for the recorded-clip pass, so a simulator
 //! running on the same computer keeps the CPU it needs.
 //!
-//! The `pose:clips` thread lowers itself with [`lower_this_thread`], and
-//! [`worker_hook`] has every worker thread stance starts for a clip do the
-//! same as its first step.
+//! A throttled clip's thread (`pose:clip`) lowers itself with
+//! [`lower_this_thread`], and [`worker_hook`] has every worker thread
+//! stance starts for it do the same as its first step. An unthrottled clip
+//! uses neither, so its threads keep the normal priority they start at.
 //!
 //! - **Linux:** the thread's nice value becomes [`NICE`].
 //! - **Windows:** the thread's priority becomes below normal.

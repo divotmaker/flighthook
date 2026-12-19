@@ -1091,7 +1091,8 @@ does.
 Each request keeps the camera preparing live frames for the next 3 s, at up
 to 15 frames a second (slower cameras send every frame); frames in between
 are skipped. With body tracking in Live mode, frames come at the rate body tracking
-keeps up with, at most 15 a second, each with its pose; frames that arrive
+keeps up with, at most `body_tracking.live_rate` a second (no limit when
+`"unthrottled"`), each with its pose; frames that arrive
 while it works on one are skipped. Send the next request when the last one is answered. A camera
 that nobody asked for in the last 3 s prepares none, and the first request
 after that waits for a fresh frame. The camera is never opened a second
@@ -2150,7 +2151,12 @@ Full persisted config (mirrors `config.toml`).
   the first time it is viewed, see
   [`POST .../analyze`](#post-apishotsshot_idvideocameraanalyze); `"live"`:
   the live views while watched and every clip as it is recorded), `model`
-  (`"rtmpose-m"` default, or `"rtmpose-s"`), `min_score`
+  (`"rtmpose-m"` default, or `"rtmpose-s"`), `throttle` (`"quarter"`
+  default, `"half"`, `"three_quarters"`: that share of the logical CPUs at
+  below-normal priority for each recorded clip's tracking; `"unthrottled"`:
+  every CPU at normal priority; read when a clip's pass starts),
+  `live_rate` (`"15"` default, `"30"`, `"60"`: the most live frames a second
+  with body tracking; `"unthrottled"`: no limit), `min_score`
   (default `0.3`, 0 to 1: keypoints scoring below it are not drawn),
   `smoothing` (default `1.0`: the live One Euro filter's cutoff at rest in
   Hz, 0.1 to 10, lower is smoother; `0` is off) and `detect_every` (default
@@ -2161,7 +2167,8 @@ Full persisted config (mirrors `config.toml`).
   applies at once, without restarting a
   camera. A save with a value out of range is `400`; a file holding one
   loads with a warning in the log, and the default is used. An unknown
-  `mode` is an invalid body, like an unknown `model`. A section with
+  `mode` is an invalid body, like an unknown `model`, `throttle` or
+  `live_rate`. A section with
   `enabled` instead of `mode` (a config from before the modes) reads
   `false` as `"off"` and `true` as `"historical"`, and one with neither as
   `"off"`; responses carry `mode` only. Saving a mode other than `"off"`

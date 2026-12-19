@@ -102,6 +102,76 @@ fn each_mode_round_trips_and_only_off_the_default_is_written() {
 }
 
 #[test]
+fn the_throttle_defaults_to_a_quarter_unwritten_and_each_value_round_trips() {
+    let section = BodyTrackingSection::default();
+    assert_eq!(section.throttle, BodyTrackingThrottle::Quarter);
+    assert_eq!(serde_json::to_string(&section).unwrap(), "{}");
+    let read: BodyTrackingSection = serde_json::from_str(r#"{"throttle":"quarter"}"#).unwrap();
+    assert!(read.is_default());
+    assert_eq!(serde_json::to_string(&read).unwrap(), "{}");
+    for (throttle, key) in [
+        (BodyTrackingThrottle::Half, "half"),
+        (BodyTrackingThrottle::ThreeQuarters, "three_quarters"),
+        (BodyTrackingThrottle::Unthrottled, "unthrottled"),
+    ] {
+        assert_eq!(throttle.key(), key);
+        let section = BodyTrackingSection {
+            throttle,
+            ..BodyTrackingSection::default()
+        };
+        assert!(!section.is_default());
+        let json = serde_json::to_string(&section).unwrap();
+        assert_eq!(json, format!(r#"{{"throttle":"{key}"}}"#));
+        let back: BodyTrackingSection = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, section);
+        assert_eq!(back.in_effect().throttle, throttle);
+    }
+    assert_eq!(
+        BodyTrackingThrottle::all().map(BodyTrackingThrottle::label),
+        ["25% of CPU", "50% of CPU", "75% of CPU", "Unthrottled"]
+    );
+    assert!(serde_json::from_str::<BodyTrackingSection>(r#"{"throttle":"full"}"#).is_err());
+}
+
+#[test]
+fn the_live_rate_defaults_to_15_unwritten_and_each_value_round_trips() {
+    let section = BodyTrackingSection::default();
+    assert_eq!(section.live_rate, BodyTrackingLiveRate::Fifteen);
+    assert_eq!(serde_json::to_string(&section).unwrap(), "{}");
+    let read: BodyTrackingSection = serde_json::from_str(r#"{"live_rate":"15"}"#).unwrap();
+    assert!(read.is_default());
+    for (rate, key, fps) in [
+        (BodyTrackingLiveRate::Thirty, "30", Some(30)),
+        (BodyTrackingLiveRate::Sixty, "60", Some(60)),
+        (BodyTrackingLiveRate::Unthrottled, "unthrottled", None),
+    ] {
+        assert_eq!((rate.key(), rate.fps()), (key, fps));
+        let section = BodyTrackingSection {
+            live_rate: rate,
+            ..BodyTrackingSection::default()
+        };
+        assert!(!section.is_default());
+        let json = serde_json::to_string(&section).unwrap();
+        assert_eq!(json, format!(r#"{{"live_rate":"{key}"}}"#));
+        let back: BodyTrackingSection = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, section);
+        assert_eq!(back.in_effect().live_rate, rate);
+    }
+    assert_eq!(BodyTrackingLiveRate::Fifteen.fps(), Some(15));
+    assert_eq!(
+        BodyTrackingLiveRate::all().map(BodyTrackingLiveRate::label),
+        ["15 a second", "30 a second", "60 a second", "Unthrottled"]
+    );
+    // Only the listed strings: a number is not one.
+    for bad in [r#"{"live_rate":"25"}"#, r#"{"live_rate":15}"#] {
+        assert!(
+            serde_json::from_str::<BodyTrackingSection>(bad).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn the_switch_of_an_older_section_reads_as_a_mode_and_only_the_mode_is_written() {
     let read = |text: &str| -> BodyTrackingSection { serde_json::from_str(text).unwrap() };
     let on = read(r#"{"enabled":true,"model":"rtmpose-s"}"#);
@@ -203,6 +273,8 @@ fn out_of_range_values_are_errors_and_default_in_effect() {
             detect_every: BodyTrackingSection::MAX_DETECT_EVERY,
             mode: BodyTrackingMode::Off,
             model: PoseModel::RtmposeS,
+            throttle: BodyTrackingThrottle::Unthrottled,
+            live_rate: BodyTrackingLiveRate::Unthrottled,
             show_skeleton: false,
             legacy_golfer_height: None,
         },

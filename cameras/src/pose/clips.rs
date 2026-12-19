@@ -6,8 +6,8 @@
 //!
 //! Which clips are tracked follows `[body_tracking] mode`:
 //!
-//! - Live: every clip, queued when its camera writes it, no sooner than
-//!   [`CLIP_DELAY`] after, so the pass stays clear of the shot itself.
+//! - Live: every clip, queued when its camera writes it, its pass starting
+//!   as soon as its turn comes.
 //! - Historical: a clip the first time it is viewed ([`Cameras::request`]),
 //!   at once. A clip already tracked, queued or being tracked is not queued
 //!   again.
@@ -20,10 +20,13 @@
 //! (the clips the store keeps); when it is full the clip queued longest
 //! ago is dropped with a warning. A clip pruned or cleared before its turn
 //! is skipped, and so is a recorded clip whose turn comes after the mode
-//! left Live. Each clip runs on a quarter of the computer's logical CPUs
-//! ([`clip_threads`]), at below-normal priority ([`super::priority`]), so a
-//! simulator on the same computer keeps the CPU it needs. A clip whose pass
-//! fails unexpectedly (a panic) is logged and the queue goes on. When its
+//! left Live. Each clip runs on its own thread, on the share of the
+//! computer's logical CPUs `[body_tracking] throttle` sets when its pass
+//! starts ([`clip_threads`]): a quarter by default, a half or three
+//! quarters at below-normal priority ([`super::priority`]), so a simulator
+//! on the same computer keeps the CPU it needs, or every CPU at normal
+//! priority when unthrottled. A clip whose pass fails unexpectedly (a
+//! panic) is logged and the queue goes on. When its
 //! pose file is written the clip store marks it and one [`Event::Pose`]
 //! tells the host; when its swing file is, one [`Event::Swing`]. The
 //! keypoints and numbers stay in the files.
@@ -33,7 +36,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flighthook::{BodyTrackingMode, CameraPosition, Handedness, PoseModel, ShotKey};
+use flighthook::{
+    BodyTrackingMode, BodyTrackingSection, BodyTrackingThrottle, CameraPosition, Handedness,
+    PoseModel, ShotKey,
+};
 use stance::pose::{PoseConfig, PoseTrack, Rotation};
 use tracing::{debug, info, warn};
 
@@ -42,11 +48,8 @@ use super::swing::{SwingInput, SwingWritten, write_report};
 use crate::clips::ClipSlot;
 use crate::{Cameras, Event, Out, settings};
 
-/// How often a clip waiting for the models or its turn looks again.
+/// How often a clip waiting for the models looks again.
 const MODEL_POLL: Duration = Duration::from_millis(250);
-
-/// Least time from a clip being written to the start of its pass.
-pub const CLIP_DELAY: Duration = Duration::from_secs(3);
 
 /// A finished clip to track.
 pub struct ClipJob {
@@ -68,11 +71,8 @@ pub struct ClipJob {
     /// The clip's estimated impact, ns after its first frame (its
     /// sidecar's), when it falls inside the clip.
     pub impact_ns: Option<u64>,
-    /// When the clip was written: a recorded clip's pass starts
-    /// [`CLIP_DELAY`] after.
-    pub written: Instant,
-    /// A viewer asked for it ([`Cameras::request`]): its pass starts at
-    /// once, and in any mode but Off.
+    /// A viewer asked for it ([`Cameras::request`]): it goes first, and runs
+    /// in any mode but Off.
     pub on_demand: bool,
     /// How the estimate was made, for the impact log line.
     pub timing: ClipTiming,
@@ -131,7 +131,7 @@ pub enum Pushed {
     /// It was queued.
     Queued,
     /// It was already waiting or being tracked: nothing changed (a
-    /// recorded clip keeps its [`CLIP_DELAY`] even when it is viewed).
+    /// recorded clip keeps its place even when it is viewed).
     Already,
 }
 
@@ -148,19 +148,44 @@ pub struct ClipQueue {
 #[cfg(any(test, feature = "testing"))]
 pub type FakePass = fn(&std::path::Path, &PoseConfig) -> stance::Result<PoseTrack>;
 
-/// Worker threads for one clip: a quarter of the logical CPUs, at least 1.
-pub fn clip_threads() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).max(1))
+/// Worker threads for one clip at `throttle`: its share of this
+/// computer's logical CPUs ([`threads_of`]).
+pub fn clip_threads(throttle: BodyTrackingThrottle) -> usize {
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    threads_of(throttle, cpus)
 }
 
-/// The clip pass's settings for `model` on a camera turned by `rotation`:
-/// [`clip_threads`] workers, each lowering its own priority first
-/// ([`super::priority::worker_hook`]), detecting every 10 frames, every
-/// frame turned upright before detection.
-pub fn clip_config(model: PoseModel, rotation: Rotation) -> PoseConfig {
+/// Worker threads for one clip at `throttle` on `cpus` logical CPUs: a
+/// quarter, a half, three quarters or all of them, rounded down, at least
+/// 1.
+pub fn threads_of(throttle: BodyTrackingThrottle, cpus: usize) -> usize {
+    let share = match throttle {
+        BodyTrackingThrottle::Quarter => cpus / 4,
+        BodyTrackingThrottle::Half => cpus / 2,
+        BodyTrackingThrottle::ThreeQuarters => cpus.saturating_mul(3) / 4,
+        BodyTrackingThrottle::Unthrottled => cpus,
+    };
+    share.max(1)
+}
+
+/// Whether a clip at `throttle` runs at below-normal priority: at every
+/// throttle but unthrottled.
+pub fn lowers_priority(throttle: BodyTrackingThrottle) -> bool {
+    throttle != BodyTrackingThrottle::Unthrottled
+}
+
+/// The clip pass's settings for `model` at `throttle` on a camera turned by
+/// `rotation`: [`clip_threads`] workers, each lowering its own priority
+/// first ([`super::priority::worker_hook`]) unless unthrottled, detecting
+/// every 10 frames, every frame turned upright before detection.
+pub fn clip_config(
+    model: PoseModel,
+    throttle: BodyTrackingThrottle,
+    rotation: Rotation,
+) -> PoseConfig {
     let mut config = pose_config(model, PoseConfig::default().detect_every);
-    config.threads = clip_threads();
-    config.on_worker_start = Some(super::priority::worker_hook());
+    config.threads = clip_threads(throttle);
+    config.on_worker_start = lowers_priority(throttle).then(super::priority::worker_hook);
     config.rotation = rotation;
     config
 }
@@ -285,7 +310,7 @@ pub enum Requested {
 
 impl Cameras {
     /// Track camera `camera`'s clip of shot `shot_id` now, for a viewer:
-    /// queued first ([`ClipQueue::push`]), its pass starting at once, unless
+    /// queued first ([`ClipQueue::push`]), unless
     /// its keypoints are there already, it is already queued, or body
     /// tracking is off. With `force`, a clip tracked already has its body
     /// tracking and swing analysis deleted
@@ -332,7 +357,6 @@ impl Cameras {
             hand: first.and_then(|s| s.hand),
             golfer: first.and_then(|s| s.golfer.clone()),
             impact_ns: sidecar.as_ref().and_then(crate::clips::clip_impact),
-            written: Instant::now(),
             on_demand: true,
             timing: ClipTiming {
                 device: first.map(|s| s.device.clone()).unwrap_or_default(),
@@ -346,10 +370,9 @@ impl Cameras {
     }
 }
 
-/// Take the jobs one at a time until none is left, at below-normal
-/// priority. A job that panics is logged and the next one taken.
+/// Take the jobs one at a time until none is left, each on its own thread
+/// ([`run_clip`]). A job that panics is logged and the next one taken.
 fn work(cameras: &Cameras, queue: &Mutex<Inner>) {
-    super::priority::lower_this_thread();
     // Should the thread unwind anyway, the next push starts a new worker.
     let _unwinding = Idle(queue);
     loop {
@@ -369,9 +392,9 @@ fn work(cameras: &Cameras, queue: &Mutex<Inner>) {
                 }
             }
         };
-        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(cameras, &job)));
+        let ran = run_clip(cameras, &job);
         queue.lock().unwrap_or_else(|e| e.into_inner()).running = None;
-        if ran.is_err() {
+        if ran.is_none() {
             warn!(
                 "{}: body tracking of {} stopped on an internal error",
                 job.camera,
@@ -394,58 +417,36 @@ impl Drop for Idle<'_> {
     }
 }
 
-/// What a clip does next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Turn {
-    /// Its turn comes in this long.
-    Wait(Duration),
-    /// Its turn has come and it is wanted: track it.
-    Run,
-    /// Its turn has come and it is no longer wanted ([`wanted`]).
-    Skip,
-}
-
-/// What `job` does at `now` in `mode`: a recorded clip's turn comes
-/// [`CLIP_DELAY`] after it was written, a viewed one's at once; then it
-/// runs if it is still [`wanted`].
-fn turn(job: &ClipJob, mode: BodyTrackingMode, now: Instant) -> Turn {
-    let due = if job.on_demand {
-        job.written
-    } else {
-        job.written + CLIP_DELAY
-    };
-    if now < due {
-        Turn::Wait(due - now)
-    } else if wanted(job, mode) {
-        Turn::Run
-    } else {
-        Turn::Skip
-    }
-}
-
-/// Sleep until `job`'s [`turn`]. True when it runs; false when it is
-/// skipped, or pruned or cleared meanwhile.
-fn wait_turn(cameras: &Cameras, job: &ClipJob) -> bool {
-    wait_turn_on(cameras, job, Instant::now, std::thread::sleep)
-}
-
-/// [`wait_turn`] on the clock `now`, sleeping with `sleep`.
-fn wait_turn_on(
-    cameras: &Cameras,
-    job: &ClipJob,
-    mut now: impl FnMut() -> Instant,
-    mut sleep: impl FnMut(Duration),
-) -> bool {
-    loop {
-        if !cameras.clips.is_current(&job.slot) {
-            return false;
+/// Track `job` with the settings in effect now, on a thread of its own
+/// that starts at the worker's priority and lowers itself first unless the
+/// throttle is unthrottled (a thread's priority, once lowered, does not come
+/// back up on Linux). Returns whether its pose file is kept, or `None` when
+/// the pass panicked or no thread could start.
+fn run_clip(cameras: &Cameras, job: &ClipJob) -> Option<bool> {
+    let settings = cameras.settings.body_tracking();
+    std::thread::scope(|scope| {
+        let spawned = std::thread::Builder::new()
+            .name("pose:clip".to_owned())
+            .spawn_scoped(scope, || {
+                if lowers_priority(settings.throttle) {
+                    super::priority::lower_this_thread();
+                }
+                run(cameras, job, &settings)
+            });
+        match spawned {
+            Ok(pass) => pass.join().ok(),
+            Err(e) => {
+                warn!("{}: no thread for body tracking a clip: {e}", job.camera);
+                None
+            }
         }
-        match turn(job, cameras.settings.body_tracking().mode, now()) {
-            Turn::Wait(left) => sleep(left.min(MODEL_POLL)),
-            Turn::Run => return true,
-            Turn::Skip => return false,
-        }
-    }
+    })
+}
+
+/// Whether `job` is still to be tracked: its clip is in the store and it
+/// is [`wanted`] in the mode in effect.
+fn still_wanted(cameras: &Cameras, job: &ClipJob) -> bool {
+    cameras.clips.is_current(&job.slot) && wanted(job, cameras.settings.body_tracking().mode)
 }
 
 /// Whether `job` is still wanted in `mode`: none in Off, a recorded clip
@@ -458,14 +459,12 @@ fn wanted(job: &ClipJob, mode: BodyTrackingMode) -> bool {
     }
 }
 
-/// Track one clip with the models of the settings in effect, once its turn
-/// has come, waiting while they load. Returns whether its pose file is
-/// kept.
-fn run(cameras: &Cameras, job: &ClipJob) -> bool {
-    if !wait_turn(cameras, job) {
+/// Track one clip with the model and throttle of `settings`, waiting while
+/// the models load. Returns whether its pose file is kept.
+fn run(cameras: &Cameras, job: &ClipJob, settings: &BodyTrackingSection) -> bool {
+    if !still_wanted(cameras, job) {
         return false;
     }
-    let settings = cameras.settings.body_tracking();
     #[cfg(any(test, feature = "testing"))]
     if let Some(pass) = *cameras
         .pose
@@ -474,12 +473,10 @@ fn run(cameras: &Cameras, job: &ClipJob) -> bool {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
     {
-        return process(cameras, job, settings.model, &pass);
+        return process(cameras, job, settings.model, settings.throttle, &pass);
     }
     let models = loop {
-        if !cameras.clips.is_current(&job.slot)
-            || !wanted(job, cameras.settings.body_tracking().mode)
-        {
+        if !still_wanted(cameras, job) {
             return false;
         }
         match cameras.pose.models.want(settings.model) {
@@ -506,24 +503,38 @@ fn run(cameras: &Cameras, job: &ClipJob) -> bool {
             return false;
         }
     };
-    process(cameras, job, settings.model, &|avi, config| {
-        stance::pose::analyze_clip(&models, avi, config)
-    })
+    process(
+        cameras,
+        job,
+        settings.model,
+        settings.throttle,
+        &|avi, config| stance::pose::analyze_clip(&models, avi, config),
+    )
 }
 
 /// The clip pass: stance's `analyze_clip` on loaded models, or a stand-in
 /// in tests.
 type Analyze<'a> = &'a dyn Fn(&std::path::Path, &PoseConfig) -> stance::Result<PoseTrack>;
 
-/// Track one clip with `model` and store its keypoints, then announce
-/// them. Returns whether the pose file is kept.
-fn process(cameras: &Cameras, job: &ClipJob, model: PoseModel, analyze: Analyze<'_>) -> bool {
+/// Track one clip with `model` at `throttle` and store its keypoints, then
+/// announce them. Returns whether the pose file is kept.
+fn process(
+    cameras: &Cameras,
+    job: &ClipJob,
+    model: PoseModel,
+    throttle: BodyTrackingThrottle,
+    analyze: Analyze<'_>,
+) -> bool {
     let camera = &job.camera;
     if !cameras.clips.is_current(&job.slot) {
         return false;
     }
     let rotation = settings::camera_rotation(&cameras.settings.read(), camera);
-    let config = clip_config(model, Rotation::from_degrees(rotation).unwrap_or_default());
+    let config = clip_config(
+        model,
+        throttle,
+        Rotation::from_degrees(rotation).unwrap_or_default(),
+    );
     let threads = config.threads;
     let started = Instant::now();
     let track = match analyze(&job.avi, &config) {

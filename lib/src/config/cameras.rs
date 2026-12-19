@@ -260,6 +260,130 @@ impl BodyTrackingMode {
     }
 }
 
+/// How much of the computer's CPU the body tracking of a recorded clip
+/// takes (alpha).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyTrackingThrottle {
+    /// A quarter of the logical CPUs, at below-normal priority. The
+    /// default.
+    #[default]
+    Quarter,
+    /// Half of the logical CPUs, at below-normal priority.
+    Half,
+    /// Three quarters of the logical CPUs, at below-normal priority.
+    ThreeQuarters,
+    /// Every logical CPU, at normal priority.
+    Unthrottled,
+}
+
+impl BodyTrackingThrottle {
+    /// True for the default throttle ([`BodyTrackingThrottle::Quarter`]).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Stable key, as the config file holds it.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Quarter => "quarter",
+            Self::Half => "half",
+            Self::ThreeQuarters => "three_quarters",
+            Self::Unthrottled => "unthrottled",
+        }
+    }
+
+    /// User-facing label.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Quarter => "25% of CPU",
+            Self::Half => "50% of CPU",
+            Self::ThreeQuarters => "75% of CPU",
+            Self::Unthrottled => "Unthrottled",
+        }
+    }
+
+    /// Every throttle, in display order.
+    #[must_use]
+    pub fn all() -> [Self; 4] {
+        [
+            Self::Quarter,
+            Self::Half,
+            Self::ThreeQuarters,
+            Self::Unthrottled,
+        ]
+    }
+}
+
+/// The most frames a second a watched live view shows with body tracking
+/// on it (alpha).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BodyTrackingLiveRate {
+    /// At most 15 frames a second. The default.
+    #[default]
+    #[serde(rename = "15")]
+    Fifteen,
+    /// At most 30 frames a second.
+    #[serde(rename = "30")]
+    Thirty,
+    /// At most 60 frames a second.
+    #[serde(rename = "60")]
+    Sixty,
+    /// As fast as body tracking keeps up.
+    #[serde(rename = "unthrottled")]
+    Unthrottled,
+}
+
+impl BodyTrackingLiveRate {
+    /// True for the default rate ([`BodyTrackingLiveRate::Fifteen`]).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The most frames a second, `None` when unthrottled.
+    #[must_use]
+    pub fn fps(self) -> Option<u32> {
+        match self {
+            Self::Fifteen => Some(15),
+            Self::Thirty => Some(30),
+            Self::Sixty => Some(60),
+            Self::Unthrottled => None,
+        }
+    }
+
+    /// Stable key, as the config file holds it.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Fifteen => "15",
+            Self::Thirty => "30",
+            Self::Sixty => "60",
+            Self::Unthrottled => "unthrottled",
+        }
+    }
+
+    /// User-facing label.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fifteen => "15 a second",
+            Self::Thirty => "30 a second",
+            Self::Sixty => "60 a second",
+            Self::Unthrottled => "Unthrottled",
+        }
+    }
+
+    /// Every rate, in display order.
+    #[must_use]
+    pub fn all() -> [Self; 4] {
+        [Self::Fifteen, Self::Thirty, Self::Sixty, Self::Unthrottled]
+    }
+}
+
 /// Body tracking on the cameras' pictures (alpha): a skeleton drawn over
 /// the live views and over the shots' clips, and the swing analysis of
 /// each clip.
@@ -280,6 +404,14 @@ pub struct BodyTrackingSection {
     /// The pose model. Defaults to RTMPose-m.
     #[serde(default, skip_serializing_if = "is_default_pose_model")]
     pub model: PoseModel,
+    /// How much of the CPU a recorded clip's body tracking takes. Defaults
+    /// to [`BodyTrackingThrottle::Quarter`].
+    #[serde(default, skip_serializing_if = "BodyTrackingThrottle::is_default")]
+    pub throttle: BodyTrackingThrottle,
+    /// The most frames a second a watched live view shows with body
+    /// tracking. Defaults to [`BodyTrackingLiveRate::Fifteen`].
+    #[serde(default, skip_serializing_if = "BodyTrackingLiveRate::is_default")]
+    pub live_rate: BodyTrackingLiveRate,
     /// Keypoints scoring below this are not drawn, 0 to 1. Defaults to 0.3.
     #[serde(
         default = "default_min_score",
@@ -320,6 +452,8 @@ impl PartialEq for BodyTrackingSection {
     fn eq(&self, other: &Self) -> bool {
         self.mode == other.mode
             && self.model == other.model
+            && self.throttle == other.throttle
+            && self.live_rate == other.live_rate
             && self.min_score == other.min_score
             && self.smoothing == other.smoothing
             && self.detect_every == other.detect_every
@@ -337,6 +471,10 @@ pub(super) struct BodyTrackingRaw {
     pub(super) enabled: Option<bool>,
     #[serde(default)]
     pub(super) model: PoseModel,
+    #[serde(default)]
+    pub(super) throttle: BodyTrackingThrottle,
+    #[serde(default)]
+    pub(super) live_rate: BodyTrackingLiveRate,
     #[serde(default = "default_min_score")]
     pub(super) min_score: f64,
     #[serde(default = "default_smoothing")]
@@ -358,6 +496,8 @@ impl From<BodyTrackingRaw> for BodyTrackingSection {
         Self {
             mode,
             model: raw.model,
+            throttle: raw.throttle,
+            live_rate: raw.live_rate,
             min_score: raw.min_score,
             smoothing: raw.smoothing,
             detect_every: raw.detect_every,
@@ -408,6 +548,8 @@ impl Default for BodyTrackingSection {
         Self {
             mode: BodyTrackingMode::default(),
             model: PoseModel::default(),
+            throttle: BodyTrackingThrottle::default(),
+            live_rate: BodyTrackingLiveRate::default(),
             min_score: Self::DEFAULT_MIN_SCORE,
             smoothing: Self::DEFAULT_SMOOTHING_HZ,
             detect_every: Self::DEFAULT_DETECT_EVERY,
@@ -473,6 +615,8 @@ impl BodyTrackingSection {
         Self {
             mode: self.mode,
             model: self.model,
+            throttle: self.throttle,
+            live_rate: self.live_rate,
             min_score: if self.min_score.is_finite() && (0.0..=1.0).contains(&self.min_score) {
                 self.min_score
             } else {

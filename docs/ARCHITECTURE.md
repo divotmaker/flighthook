@@ -2331,8 +2331,8 @@ its own, frames going into a bounded ring) and loops:
 - every 500 ms the newest frame goes to the actor's slot in
   `Cameras::frames`, for the still;
 - while the slot is watched (below), the newest frame of the pass goes to
-  its live slot, at most `LIVE_FPS` (15) a second, or with body tracking
-  in Live mode through the camera's body tracking worker, which puts it
+  its live slot, at most `camera::LIVE_FPS` (15) a second, or with body
+  tracking in Live mode through the camera's body tracking worker, which puts it
   there with its pose (see [Body tracking](#body-tracking-alpha));
 - every 2 s, telemetry (`fps`, `dropped`, `position`) goes out in a
   card status, only when it changed; `fps` moves only when the measured
@@ -2593,7 +2593,7 @@ is `Applied` for a change of any of them. Clips are stored as the camera
 sends them; the rotation is metadata applied where a frame is analyzed or
 drawn:
 
-- **Clip pass**: `pose::clips::clip_config(model, rotation)` puts
+- **Clip pass**: `pose::clips::clip_config(model, throttle, rotation)` puts
   `settings::camera_rotation(config, actor)` (the value in effect at the time
   the clip runs) in stance's `PoseConfig::rotation`; stance turns every
   decoded frame before detection, and the track's keypoints and
@@ -2823,7 +2823,7 @@ alone, so it never writes another setting).
 | --- | --- | --- | --- |
 | `off` | pictures only | none | never wanted; let go on entering Off |
 | `historical` | pictures only | a clip when a viewer asks for it (`POST .../analyze`), at once | wanted by the first clip asked for |
-| `live` | tracked while watched | every clip, queued when saved, 3 s delay; also any clip a viewer asks for | wanted by each camera at start and every 2 s |
+| `live` | tracked while watched | every clip, queued when saved, no delay; also any clip a viewer asks for | wanted by each camera at start and every 2 s |
 
 The camera actor reads the mode per frame (`LiveRoute`: a worker only in
 Live; leaving Live drops it at the next frame) and per saved clip (a
@@ -2890,8 +2890,9 @@ honors the cancel flag and can be made to fail.
 tracking is in Live mode, the camera actor runs a worker thread `pose:camera.N` and
 offers it every frame through a one-frame handoff (`LiveWorker::offer`):
 each offer replaces the frame waiting, which is skipped, never queued. The
-worker takes the newest frame when it is free, at most 15 a second (one
-start per 1/15 s), decodes it, runs stance's `PoseTracker` (detection on
+worker takes the newest frame when it is free, at most `live_rate` a
+second (one start per `live::live_every`: 1/15, 1/30 or 1/60 s; unthrottled,
+no wait; read with the settings for every frame), decodes it, runs stance's `PoseTracker` (detection on
 the first frame, every `detect_every` frames and when the golfer is lost;
 otherwise a crop around the last keypoints; inference on up to 4 cores),
 smooths the keypoints with a One Euro filter per coordinate at the
@@ -2899,7 +2900,7 @@ smooths the keypoints with a One Euro filter per coordinate at the
 changes, or a frame is dated no later than the one before, as after a
 latency change), and puts the frame in the live slot together with its pose, so
 the picture and the skeleton always match. The live rate is the pose rate,
-at most 15. A new `model` or `detect_every` makes a new tracker. When the
+at most `live_rate`. A new `model` or `detect_every` makes a new tracker. When the
 watch lapses or body tracking leaves Live mode the worker is stopped (its
 tracker with it) and frames go to the slot directly, without a pose; while
 the models are not ready the worker passes frames on without one. Dropping
@@ -2925,19 +2926,17 @@ download runs, `ready`, `failed` with `X-Pose-Error`: the model's load, or
 the camera's live worker) on every answer, the `204` included.
 
 **Recorded swings** (`pose::clips`). In Live mode a camera's clip is queued
-for body tracking when it is saved and announced (`ShotVideo`), to start no
-sooner than 3 s after it was written (`CLIP_DELAY`), so the pass stays clear
-of the shot itself. A viewer's request (`Cameras::request`, from
+for body tracking when it is saved and announced (`ShotVideo`), its pass
+starting as soon as its turn comes. A viewer's request (`Cameras::request`, from
 `POST /api/shots/{shot_id}/video/{camera}/analyze`; the UI sends it in
 Historical and Live mode for each clip it shows without `pose`) builds the
 same `ClipJob` from the clip store (`ClipStore::camera_clip`: folder, AVI,
 shots, position; the hand from `shot.json`'s first shot, `ClipShot.hand`;
 the impact prior from the sidecar; the camera's current latency for the log
-line) with `on_demand` set: no delay, since the clip is not the shot just
-hit. Requests are deduplicated: a clip whose `pose` is set answers `done`,
+line) with `on_demand` set. Requests are deduplicated: a clip whose `pose` is set answers `done`,
 and one waiting or being tracked (`ClipQueue::has`: queue by folder id and
 camera, plus the running job) is not queued again; a recorded clip viewed
-while it waits keeps its place and its delay. One worker thread
+while it waits keeps its place. One worker thread
 (`pose:clips`) takes the clips one at a time: a viewer's clip goes to the
 front (the clip on screen is the one wanted now; a clip asked for earlier
 was likely left behind), recorded clips to the back, oldest first. The
@@ -2946,12 +2945,16 @@ queued longest ago with a warning when full; a clip pruned or cleared before
 its turn is skipped, and so is everything while the models are missing or
 fail. Each clip
 runs stance's `analyze_clip` (detection on key frames, interpolated boxes,
-pose on every frame, a fix-up pass; detection every 10 frames) on a quarter
-of the logical CPUs (`clip_threads`, at least 1) at below-normal priority
-(`pose::priority`: the `pose:clips` worker lowers itself, and the pass's
+pose on every frame, a fix-up pass; detection every 10 frames) on a thread
+of its own (`pose:clip`), with the `throttle` in effect when its pass
+starts: a quarter, a half or three quarters of the logical CPUs
+(`clip_threads`, rounded down, at least 1) at below-normal priority
+(`pose::priority`: the `pose:clip` thread lowers itself, and the pass's
 `PoseConfig::on_worker_start` hook has each of stance's worker threads lower
 itself before it takes a frame; nice 10 on Linux, below normal on Windows,
-no other thread touched). A panic in a clip's pass is
+no other thread touched), or, unthrottled, every logical CPU at normal
+priority (no thread lowered; `pose:clips` itself is never lowered, so each
+clip's thread starts at normal). A panic in a clip's pass is
 caught and logged, and the queue goes on; the worker clears its running
 flag however it ends. Then `PoseTrack::write_beside` writes
 `<clip folder>/<camera>.pose.json`: one entry per clip frame on the sidecar's

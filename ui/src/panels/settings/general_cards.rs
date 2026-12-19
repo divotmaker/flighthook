@@ -283,8 +283,8 @@ impl FlighthookApp {
         devices::mark(ui, || "card:body_tracking".to_owned(), &card.response);
     }
 
-    /// The Body tracking card's fields: Mode, Model, Show skeleton, Minimum
-    /// score, Smoothing and Detect every, each with its range
+    /// The Body tracking card's fields: Mode, Model, Throttle, Live rate, Show
+    /// skeleton, Minimum score, Smoothing and Detect every, each with its range
     /// under it while out of range. Turning body tracking on from Off goes
     /// through the model download
     /// prompt ([`FlighthookApp::turn_body_tracking_on`]), which saves the
@@ -326,6 +326,54 @@ impl FlighthookApp {
                 changed |= models[i] != form.model;
                 form.model = models[i];
             }
+        });
+        ui.horizontal(|ui| {
+            field_label(ui, "Throttle:").on_hover_text(
+                "How much of the CPU tracking a recorded clip takes. Throttled, it runs at \
+                 below-normal priority; unthrottled, it takes every CPU at normal priority.",
+            );
+            let combo = egui::ComboBox::from_id_salt("body_tracking_throttle")
+                .selected_text(form.throttle.label())
+                .width(field_width)
+                .show_ui(ui, |ui| {
+                    for throttle in BodyTrackingThrottle::all() {
+                        let item = ui.selectable_label(form.throttle == throttle, throttle.label());
+                        devices::mark(
+                            ui,
+                            || format!("body_tracking_throttle:{}", throttle.key()),
+                            &item,
+                        );
+                        if item.clicked() {
+                            changed |= throttle != form.throttle;
+                            form.throttle = throttle;
+                        }
+                    }
+                });
+            devices::mark(ui, || "body_tracking_throttle".to_owned(), &combo.response);
+        });
+        ui.horizontal(|ui| {
+            field_label(ui, "Live rate:").on_hover_text(
+                "The most frames a second the live view shows with body tracking on it. \
+                 Unthrottled, it shows each frame as soon as body tracking is done with the last.",
+            );
+            let combo = egui::ComboBox::from_id_salt("body_tracking_live_rate")
+                .selected_text(form.live_rate.label())
+                .width(field_width)
+                .show_ui(ui, |ui| {
+                    for rate in BodyTrackingLiveRate::all() {
+                        let item = ui.selectable_label(form.live_rate == rate, rate.label());
+                        devices::mark(
+                            ui,
+                            || format!("body_tracking_live_rate:{}", rate.key()),
+                            &item,
+                        );
+                        if item.clicked() {
+                            changed |= rate != form.live_rate;
+                            form.live_rate = rate;
+                        }
+                    }
+                });
+            devices::mark(ui, || "body_tracking_live_rate".to_owned(), &combo.response);
         });
         ui.horizontal(|ui| {
             field_indent(ui);

@@ -229,7 +229,7 @@ the numbers don't fit under the clips.
 
 **Live.** Turn on **Live** to see every camera live, side by side, labeled
 with its name and position, at up to 15 frames a second. With body tracking
-in Live mode, each picture also has the golfer's skeleton and posture (see
+in Live mode, the pictures come at up to the **Live rate** instead, and each also has the golfer's skeleton and posture (see
 [Live posture](#live-posture)) and a line under them reads out the
 settings (see [Settings](#body-tracking-settings)); in the other modes it shows the
 pictures alone. Under the pictures, a **Last shot** strip shows the newest
@@ -276,8 +276,9 @@ The mode decides when body tracking runs, and so what it costs:
   pictures alone.
 - **Live:** on **Live**, the skeleton is drawn over each camera's picture.
   Each picture comes with the skeleton found on it, so they always match;
-  the live view runs as fast as body tracking keeps up, at most 15 frames a
-  second. The hand is the golfer's: the connected simulator's, else the hand set on the golfer's page in Settings, else right-handed. 3 seconds after
+  the live view runs as fast as body tracking keeps up, at most the **Live
+  rate** (15 frames a second by default; see
+  [Settings](#body-tracking-settings)). The hand is the golfer's: the connected simulator's, else the hand set on the golfer's page in Settings, else right-handed. As soon as
   each clip is saved, flighthook tracks the golfer on every frame of it,
   then measures the swing. A clip recorded before Live was on is tracked
   when you view it, as in Historical.
@@ -555,6 +556,8 @@ in this order, saved with its **Save** like the other cards:
 | --- | --- |
 | **Mode** | Off, Historical or Live (see the modes above) |
 | **Model** | RTMPose-m or RTMPose-s (see [Models](#models)) |
+| **Throttle** | how much of the CPU tracking a recorded clip takes: 25% (default), 50% or 75% of CPU at below-normal priority, or Unthrottled (see [CPU](#cpu)) |
+| **Live rate** | the most frames a second the live view shows with body tracking: 15 (default), 30 or 60 a second, or Unthrottled, as fast as body tracking keeps up |
 | **Show skeleton** | draw the skeleton over the live views, the shots' clips and the replay (on by default) |
 | **Minimum score** | the score a point needs to be drawn, 0 to 1 (default 0.3); higher hides more of the uncertain points |
 | **Smoothing** | smoothing of the live skeleton, in Hz: 0 is off, else 0.1 to 10 (default 1). Lower is steadier at address and lags more in the swing |
@@ -580,6 +583,8 @@ the config file too, each left out while at its default:
 [body_tracking]
 mode = "historical"    # "off" (default), "historical" or "live"
 model = "rtmpose-m"    # or "rtmpose-s"
+throttle = "quarter"   # "quarter" (default), "half", "three_quarters" or "unthrottled"
+live_rate = "15"       # "15" (default), "30", "60" or "unthrottled"
 min_score = 0.3        # 0 to 1
 smoothing = 1.0        # 0 (off), or 0.1 to 10
 detect_every = 10      # 1 to 60
@@ -587,9 +592,9 @@ show_skeleton = true   # or false
 ```
 
 A value out of range is refused when saved, and the default is used (with a
-warning in the log) when it is in the config file. A `mode` or `model` that
-is not one of the listed names makes the whole file fail to parse: the app
-shows the line and message in an error frame, runs on the defaults, and the
+warning in the log) when it is in the config file. A `mode`, `model`,
+`throttle` or `live_rate` that is not one of the listed names makes the
+whole file fail to parse: the app shows the line and message in an error frame, runs on the defaults, and the
 first settings save copies the file to a backup before replacing it. A config file from
 before the modes may hold `enabled` instead of `mode`: `enabled = false`
 reads as `off` and `enabled = true` as `historical`, and the file is
@@ -665,7 +670,8 @@ clip after every shot and each live view while it is watched.
 
 Live views, in Live mode: a live view that no one watches costs nothing.
 Measured on a 12-core desktop CPU (AMD Ryzen 9 7900X), one 1280×720 camera
-watched at 15 frames a second:
+watched at 15 frames a second (the default **Live rate**; a higher rate
+costs more, as long as the computer keeps up):
 
 | Model | CPU | Per frame |
 | --- | --- | --- |
@@ -681,17 +687,19 @@ tracked after each shot, whether or not anyone looks at it; in Historical
 mode a clip is tracked when it is first viewed. So that this leaves room for
 a simulator on the same computer:
 
-- in Live mode, each clip starts no sooner than 3 s after it was saved,
-  after the shot's own work; a clip you view in Historical mode starts at
-  once (it is not the shot just hit), before any clip asked for earlier;
-- it runs on a quarter of the computer's logical CPUs (at least one): 6 on
-  a 12-core, 24-thread CPU, 3 on a 6-core, 12-thread one;
-- it runs at below-normal priority on Windows and Linux, so the simulator
-  and everything else running at normal priority come first;
+- in Live mode, each clip starts as soon as it is saved; a clip you view
+  starts before any clip asked for earlier;
+- the **Throttle** setting decides its share of the computer's logical
+  CPUs (at least one): 25% by default (6 on a 12-core, 24-thread CPU, 3 on
+  a 6-core, 12-thread one), 50% or 75%, each at below-normal priority on
+  Windows and Linux, so the simulator and everything else running at
+  normal priority come first; **Unthrottled** uses every logical CPU at
+  normal priority, the fastest, competing with the simulator;
+- the throttle in effect when a clip starts is the one it runs at;
 - clips go one at a time.
 
-On the 7900X with RTMPose-m that is about 11 ms of wall time a frame, so
-2.1 s for a 6 s, 30 fps clip (180 frames, 1080×1080), 2.9 s for 260
+On the 7900X with RTMPose-m at the 25% default that is about 11 ms of wall
+time a frame, so 2.1 s for a 6 s, 30 fps clip (180 frames, 1080×1080), 2.9 s for 260
 frames at 720×720, and 5.1 s for a 2 s, 240 fps clip (460 frames); a
 computer with fewer cores takes longer, in proportion. Each clip tracked
 logs one line with its frames, wall time and threads, to compare computers:

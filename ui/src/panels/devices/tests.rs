@@ -3324,10 +3324,111 @@ fn the_body_tracking_card_picks_the_mode_and_the_model_saved_with_the_global_set
     assert_eq!(app.settings.body_tracking.model, PoseModel::RtmposeM);
 }
 
+#[test]
+fn the_body_tracking_card_picks_the_throttle_saved_with_the_card() {
+    use flighthook::{BodyTrackingMode, BodyTrackingThrottle};
+    let screen = Screen::new();
+    let mut app = app();
+    let mut saved = app.settings.to_request();
+    saved.body_tracking.mode = BodyTrackingMode::Live;
+    app.settings.load_from(&saved);
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(enabled(&marks, "body_tracking_throttle"));
+    assert!(!marks.contains_key("save:body_tracking"));
+    assert_eq!(
+        app.settings.body_tracking.throttle,
+        BodyTrackingThrottle::Quarter,
+        "25% by default"
+    );
+    // Open the dropdown: the four choices, top to bottom.
+    let marks = screen.click_mark(&mut app, &marks, "body_tracking_throttle");
+    let items: Vec<egui::Rect> = BodyTrackingThrottle::all()
+        .map(|t| marks[&format!("body_tracking_throttle:{}", t.key())].0)
+        .to_vec();
+    assert!(items.windows(2).all(|p| p[0].bottom() <= p[1].top() + 0.5));
+    screen.click_mark(&mut app, &marks, "body_tracking_throttle:unthrottled");
+    assert_eq!(
+        app.settings.body_tracking.throttle,
+        BodyTrackingThrottle::Unthrottled
+    );
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(enabled(&marks, "save:body_tracking"));
+    let request = app.settings.build_global_request();
+    assert_eq!(
+        request.body_tracking.throttle,
+        BodyTrackingThrottle::Unthrottled
+    );
+    let json = serde_json::to_string(&request.body_tracking).unwrap();
+    assert_eq!(json, r#"{"mode":"live","throttle":"unthrottled"}"#);
+    // Cancel puts it back.
+    let marks = screen.click_mark(&mut app, &marks, "cancel:body_tracking");
+    assert!(!marks.contains_key("cancel:body_tracking"));
+    assert_eq!(
+        app.settings.body_tracking.throttle,
+        BodyTrackingThrottle::Quarter
+    );
+    // Saved: the card loads it back.
+    saved.body_tracking.throttle = BodyTrackingThrottle::Half;
+    app.settings.load_from(&saved);
+    assert_eq!(
+        app.settings.body_tracking.throttle,
+        BodyTrackingThrottle::Half
+    );
+}
+
+#[test]
+fn the_body_tracking_card_picks_the_live_rate_saved_with_the_card() {
+    use flighthook::{BodyTrackingLiveRate, BodyTrackingMode};
+    let screen = Screen::new();
+    let mut app = app();
+    let mut saved = app.settings.to_request();
+    saved.body_tracking.mode = BodyTrackingMode::Live;
+    app.settings.load_from(&saved);
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(enabled(&marks, "body_tracking_live_rate"));
+    assert_eq!(
+        app.settings.body_tracking.live_rate,
+        BodyTrackingLiveRate::Fifteen,
+        "15 a second by default"
+    );
+    // Open the dropdown: the four choices, top to bottom.
+    let marks = screen.click_mark(&mut app, &marks, "body_tracking_live_rate");
+    let items: Vec<egui::Rect> = BodyTrackingLiveRate::all()
+        .map(|r| marks[&format!("body_tracking_live_rate:{}", r.key())].0)
+        .to_vec();
+    assert!(items.windows(2).all(|p| p[0].bottom() <= p[1].top() + 0.5));
+    screen.click_mark(&mut app, &marks, "body_tracking_live_rate:60");
+    assert_eq!(
+        app.settings.body_tracking.live_rate,
+        BodyTrackingLiveRate::Sixty
+    );
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(enabled(&marks, "save:body_tracking"));
+    let request = app.settings.build_global_request();
+    let json = serde_json::to_string(&request.body_tracking).unwrap();
+    assert_eq!(json, r#"{"mode":"live","live_rate":"60"}"#);
+    // Cancel puts it back.
+    let marks = screen.click_mark(&mut app, &marks, "cancel:body_tracking");
+    assert!(!marks.contains_key("cancel:body_tracking"));
+    assert_eq!(
+        app.settings.body_tracking.live_rate,
+        BodyTrackingLiveRate::Fifteen
+    );
+    // Saved: the card loads it back.
+    saved.body_tracking.live_rate = BodyTrackingLiveRate::Unthrottled;
+    app.settings.load_from(&saved);
+    assert_eq!(
+        app.settings.body_tracking.live_rate,
+        BodyTrackingLiveRate::Unthrottled
+    );
+}
+
 /// The Body tracking card's fields, top to bottom.
-const BODY_TRACKING_FIELDS: [&str; 6] = [
+const BODY_TRACKING_FIELDS: [&str; 8] = [
     "body_tracking_mode",
     "body_tracking_model",
+    "body_tracking_throttle",
+    "body_tracking_live_rate",
     "body_tracking_skeleton",
     "body_tracking_min_score",
     "body_tracking_smoothing",

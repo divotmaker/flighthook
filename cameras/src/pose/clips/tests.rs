@@ -70,13 +70,15 @@ fn clip(state: &Cameras, bench: &Bench, n: u32) -> ClipJob {
         hand: None,
         golfer: None,
         impact_ns: None,
-        written: Instant::now()
-            .checked_sub(CLIP_DELAY)
-            .unwrap_or_else(Instant::now),
         on_demand: false,
         timing: ClipTiming::default(),
         out: out().0,
     }
+}
+
+/// [`run_clip`] on `job`, which must not panic.
+fn tracked(state: &Cameras, job: &ClipJob) -> bool {
+    run_clip(state, job).expect("the pass ran to its end")
 }
 
 fn track(frames: usize) -> PoseTrack {
@@ -177,10 +179,16 @@ fn the_cameras_rotation_reaches_the_pass_and_is_recorded() {
     let (tx, rx) = out();
     job.out = tx;
     let seen = Mutex::new(None);
-    assert!(process(&state, &job, PoseModel::RtmposeM, &|_, config| {
-        *seen.lock().unwrap() = Some(config.rotation);
-        Ok(track(3))
-    }));
+    assert!(process(
+        &state,
+        &job,
+        PoseModel::RtmposeM,
+        BodyTrackingThrottle::Quarter,
+        &|_, config| {
+            *seen.lock().unwrap() = Some(config.rotation);
+            Ok(track(3))
+        }
+    ));
     assert_eq!(*seen.lock().unwrap(), Some(Rotation::Cw90));
     let video = &state.clips.videos("shot-1")[0];
     assert_eq!(video.rotation, 90);
@@ -189,25 +197,38 @@ fn the_cameras_rotation_reaches_the_pass_and_is_recorded() {
     assert!(matches!(msg, Event::Pose { rotation: 90, .. }));
     // A rotation that is not one of the four is no rotation.
     bench.update(|c| c.camera.get_mut("0").unwrap().rotation_deg = 45);
-    assert!(process(&state, &job, PoseModel::RtmposeM, &|_, config| {
-        *seen.lock().unwrap() = Some(config.rotation);
-        Ok(track(3))
-    }));
+    assert!(process(
+        &state,
+        &job,
+        PoseModel::RtmposeM,
+        BodyTrackingThrottle::Quarter,
+        &|_, config| {
+            *seen.lock().unwrap() = Some(config.rotation);
+            Ok(track(3))
+        }
+    ));
     assert_eq!(*seen.lock().unwrap(), Some(Rotation::None));
     assert_eq!(state.clips.videos("shot-1")[0].rotation, 0);
 }
 
 #[test]
-fn clip_config_carries_the_rotation() {
+fn clip_config_carries_the_rotation_and_the_throttle() {
     for rotation in [
         Rotation::None,
         Rotation::Cw90,
         Rotation::Half,
         Rotation::Ccw90,
     ] {
-        let config = clip_config(PoseModel::RtmposeS, rotation);
-        assert_eq!(config.rotation, rotation);
-        assert_eq!(config.threads, clip_threads());
+        for throttle in BodyTrackingThrottle::all() {
+            let config = clip_config(PoseModel::RtmposeS, throttle, rotation);
+            assert_eq!(config.rotation, rotation);
+            assert_eq!(config.threads, clip_threads(throttle));
+            assert_eq!(
+                config.on_worker_start.is_some(),
+                throttle != BodyTrackingThrottle::Unthrottled,
+                "{throttle:?}"
+            );
+        }
     }
 }
 
@@ -270,18 +291,24 @@ fn a_tracked_clip_gets_its_pose_file_and_one_shot_pose_event() {
     let (tx, rx) = out();
     job.out = tx;
     let seen = Mutex::new(None);
-    let kept = process(&state, &job, PoseModel::RtmposeM, &|avi, config| {
-        *seen.lock().unwrap() = Some((
-            avi.to_owned(),
-            config.threads,
-            config.on_worker_start.is_some(),
-        ));
-        Ok(track(3))
-    });
+    let kept = process(
+        &state,
+        &job,
+        PoseModel::RtmposeM,
+        BodyTrackingThrottle::Quarter,
+        &|avi, config| {
+            *seen.lock().unwrap() = Some((
+                avi.to_owned(),
+                config.threads,
+                config.on_worker_start.is_some(),
+            ));
+            Ok(track(3))
+        },
+    );
     assert!(kept);
     let (avi, threads, hooked) = seen.lock().unwrap().clone().unwrap();
     assert_eq!(avi, job.avi);
-    assert_eq!(threads, clip_threads());
+    assert_eq!(threads, clip_threads(BodyTrackingThrottle::Quarter));
     assert!(threads >= 1);
     assert!(hooked, "the workers lower their priority");
     let pose = job.slot.dir.join("camera.0.pose.json");
@@ -326,9 +353,13 @@ fn the_swing_file_follows_the_pose_file_with_the_shots_hand_impact_and_height() 
     job.position = CameraPosition::TargetLine;
     job.hand = Some(Handedness::Left);
     job.impact_ns = Some(93 * 16_666_667);
-    let kept = process(&state, &job, PoseModel::RtmposeM, &|_, _| {
-        Ok(super::super::swing::tests::swing_track())
-    });
+    let kept = process(
+        &state,
+        &job,
+        PoseModel::RtmposeM,
+        BodyTrackingThrottle::Quarter,
+        &|_, _| Ok(super::super::swing::tests::swing_track()),
+    );
     assert!(kept);
     // shot_pose first, then shot_swing, one each.
     let first = rx.try_recv().expect("shot_pose");
@@ -352,9 +383,13 @@ fn the_swing_file_follows_the_pose_file_with_the_shots_hand_impact_and_height() 
     // A camera behind the golfer: keypoints only.
     let mut behind = clip(&state, &bench, 2);
     behind.position = CameraPosition::GolferBack;
-    assert!(process(&state, &behind, PoseModel::RtmposeM, &|_, _| {
-        Ok(super::super::swing::tests::swing_track())
-    }));
+    assert!(process(
+        &state,
+        &behind,
+        PoseModel::RtmposeM,
+        BodyTrackingThrottle::Quarter,
+        &|_, _| { Ok(super::super::swing::tests::swing_track()) }
+    ));
     assert!(behind.slot.dir.join("camera.0.pose.json").exists());
     assert!(!behind.slot.dir.join("camera.0.swing.json").exists());
     assert!(
@@ -370,16 +405,22 @@ fn a_clip_cleared_or_without_models_or_with_tracking_off_is_skipped() {
     let (bench, state) = state();
     // No models in the test folder: the load fails, the clip is skipped.
     let job = clip(&state, &bench, 1);
-    assert!(!run(&state, &job));
+    assert!(!tracked(&state, &job));
     assert!(!job.slot.dir.join("camera.0.pose.json").exists());
     // Cleared before its turn.
     let job = clip(&state, &bench, 2);
     state.clips.clear();
     let m = PoseModel::RtmposeM;
-    assert!(!process(&state, &job, m, &|_, _| panic!("cleared")));
+    assert!(!process(
+        &state,
+        &job,
+        m,
+        BodyTrackingThrottle::Quarter,
+        &|_, _| panic!("cleared")
+    ));
     // Cleared while it ran: the file it wrote goes too.
     let job = clip(&state, &bench, 3);
-    let kept = process(&state, &job, m, &|_, _| {
+    let kept = process(&state, &job, m, BodyTrackingThrottle::Quarter, &|_, _| {
         state.clips.clear();
         Ok(track(1))
     });
@@ -388,7 +429,7 @@ fn a_clip_cleared_or_without_models_or_with_tracking_off_is_skipped() {
     // Body tracking off: nothing runs.
     set_mode(&bench, BodyTrackingMode::Off);
     let job = clip(&state, &bench, 4);
-    assert!(!run(&state, &job));
+    assert!(!tracked(&state, &job));
 }
 
 static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -409,88 +450,28 @@ fn a_recorded_clip_runs_only_in_live_and_a_viewed_one_in_any_mode_but_off() {
     ] {
         set_mode(&bench, mode);
         let job = clip(&state, &bench, 1);
-        assert_eq!(run(&state, &job), recorded, "{mode:?} recorded");
+        assert_eq!(tracked(&state, &job), recorded, "{mode:?} recorded");
         let mut job = clip(&state, &bench, 2);
         job.on_demand = true;
-        assert_eq!(run(&state, &job), viewed, "{mode:?} viewed");
+        assert_eq!(tracked(&state, &job), viewed, "{mode:?} viewed");
     }
 }
 
-/// The wait carries out the turn: a recorded clip is tracked once the
-/// clock reaches `CLIP_DELAY` after it was written, and one cleared
-/// while it waits is not tracked.
+/// A recorded clip in Live is tracked as soon as it is queued: its
+/// events come with no wait before the pass.
 #[test]
-fn a_recorded_clip_waits_clip_delay_on_the_clock() {
+fn a_recorded_clip_in_live_runs_at_once() {
     let (bench, state) = state();
-    set_mode(&bench, BodyTrackingMode::Live);
-    let written = Instant::now();
+    state.pose.clips.fake(|_, _| Ok(track(2)));
     let mut job = clip(&state, &bench, 1);
-    job.written = written;
-    let clock = std::cell::Cell::new(written);
-    let wait = |d: Duration| clock.set(clock.get() + d);
-    assert!(wait_turn_on(&state, &job, || clock.get(), wait));
-    assert_eq!(clock.get(), written + CLIP_DELAY);
-
-    let mut job = clip(&state, &bench, 2);
-    job.written = written;
-    clock.set(written);
-    let cleared = |d: Duration| {
-        state.clips.clear();
-        clock.set(clock.get() + d);
-    };
-    assert!(!wait_turn_on(&state, &job, || clock.get(), cleared));
-    assert!(clock.get() < written + CLIP_DELAY);
-}
-
-#[test]
-fn a_recorded_clips_turn_comes_clip_delay_after_it_was_written_and_only_in_live() {
-    let (bench, state) = state();
-    let job = clip(&state, &bench, 1);
-    let at = |after: Duration| job.written + after;
-    let ms = Duration::from_millis;
-    for mode in [
-        BodyTrackingMode::Live,
-        BodyTrackingMode::Historical,
-        BodyTrackingMode::Off,
-    ] {
-        assert_eq!(
-            turn(&job, mode, at(ms(0))),
-            Turn::Wait(CLIP_DELAY),
-            "{mode:?}"
-        );
-        assert_eq!(
-            turn(&job, mode, at(CLIP_DELAY - ms(1))),
-            Turn::Wait(ms(1)),
-            "{mode:?}"
-        );
-    }
-    assert_eq!(
-        turn(&job, BodyTrackingMode::Live, at(CLIP_DELAY)),
-        Turn::Run
-    );
-    assert_eq!(
-        turn(&job, BodyTrackingMode::Live, at(CLIP_DELAY * 9)),
-        Turn::Run
-    );
-    assert_eq!(
-        turn(&job, BodyTrackingMode::Historical, at(CLIP_DELAY)),
-        Turn::Skip
-    );
-    assert_eq!(
-        turn(&job, BodyTrackingMode::Off, at(CLIP_DELAY)),
-        Turn::Skip
-    );
-}
-
-#[test]
-fn a_viewed_clip_runs_at_once_in_any_mode_but_off() {
-    let (bench, state) = state();
-    let mut job = clip(&state, &bench, 1);
-    job.on_demand = true;
-    let now = job.written;
-    assert_eq!(turn(&job, BodyTrackingMode::Live, now), Turn::Run);
-    assert_eq!(turn(&job, BodyTrackingMode::Historical, now), Turn::Run);
-    assert_eq!(turn(&job, BodyTrackingMode::Off, now), Turn::Skip);
+    let (tx, rx) = out();
+    job.out = tx;
+    let pose = job.slot.dir.join("camera.0.pose.json");
+    assert!(!job.on_demand);
+    assert_eq!(state.pose.clips.push(&state, job, 8), Pushed::Queued);
+    let first = rx.recv_timeout(crate::GIVE_UP).expect("shot_pose");
+    assert!(matches!(first, Event::Pose { keys, .. } if keys == [key(1)]));
+    assert!(pose.exists());
 }
 
 #[test]
@@ -519,7 +500,7 @@ fn a_clip_is_queued_once_and_a_viewed_one_goes_first() {
     };
     assert_eq!(queue.push(&state, again(2, false), 8), Pushed::Already);
     assert_eq!(queue.waiting(), avis);
-    // Viewed while it waits: it keeps its place and its delay.
+    // Viewed while it waits: it keeps its place.
     assert_eq!(queue.push(&state, again(3, true), 8), Pushed::Already);
     assert_eq!(queue.waiting(), avis);
     assert!(!queue.inner.lock().unwrap().jobs[2].job.on_demand);
@@ -623,9 +604,13 @@ fn a_forced_request_clears_a_done_clip_and_queues_it_again() {
     set_mode(&bench, BodyTrackingMode::Historical);
     let job = clip(&state, &bench, 1);
     let (tx, _rx) = out();
-    assert!(process(&state, &job, PoseModel::RtmposeM, &|_, _| Ok(
-        super::super::swing::tests::swing_track()
-    )));
+    assert!(process(
+        &state,
+        &job,
+        PoseModel::RtmposeM,
+        BodyTrackingThrottle::Quarter,
+        &|_, _| Ok(super::super::swing::tests::swing_track())
+    ));
     let pose = job.slot.dir.join("camera.0.pose.json");
     assert!(pose.exists());
     assert!(state.clips.videos("shot-1")[0].pose);
@@ -661,13 +646,12 @@ fn a_forced_request_clears_a_done_clip_and_queues_it_again() {
 }
 
 #[test]
-fn a_clip_cleared_while_it_waits_its_turn_is_skipped_without_running() {
+fn a_clip_cleared_before_its_pass_is_skipped_without_running() {
     let (bench, state) = state();
     state.pose.clips.fake(|_, _| panic!("the pass ran"));
-    let mut job = clip(&state, &bench, 1);
-    job.written = Instant::now();
+    let job = clip(&state, &bench, 1);
     state.clips.clear();
-    assert!(!run(&state, &job));
+    assert!(!tracked(&state, &job));
 }
 
 #[test]
@@ -709,9 +693,25 @@ fn a_pass_that_panics_is_logged_and_the_queue_goes_on() {
 }
 
 #[test]
-fn a_clip_runs_on_a_quarter_of_the_cpus() {
+fn each_throttle_takes_its_share_of_the_cpus() {
+    use BodyTrackingThrottle::{Half, Quarter, ThreeQuarters, Unthrottled};
+    // (cpus, quarter, half, three quarters, unthrottled)
+    for (cpus, shares) in [
+        (1, [1, 1, 1, 1]),
+        (2, [1, 1, 1, 2]),
+        (3, [1, 1, 2, 3]),
+        (4, [1, 2, 3, 4]),
+        (6, [1, 3, 4, 6]),
+        (12, [3, 6, 9, 12]),
+        (24, [6, 12, 18, 24]),
+    ] {
+        let got = [Quarter, Half, ThreeQuarters, Unthrottled].map(|t| threads_of(t, cpus));
+        assert_eq!(got, shares, "{cpus} CPUs");
+    }
     let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    assert_eq!(clip_threads(), (cpus / 4).max(1));
+    for throttle in BodyTrackingThrottle::all() {
+        assert_eq!(clip_threads(throttle), threads_of(throttle, cpus));
+    }
 }
 
 /// A detector that finds one person filling the frame and records the
@@ -765,7 +765,11 @@ fn the_clip_pass_workers_run_below_normal() {
     let frames: Vec<(u64, Arc<[u8]>)> = (0..30u8)
         .map(|n| (u64::from(n) * 1_000_000, numbered_jpeg(n)))
         .collect();
-    let mut config = clip_config(PoseModel::RtmposeM, Rotation::None);
+    let mut config = clip_config(
+        PoseModel::RtmposeM,
+        BodyTrackingThrottle::Quarter,
+        Rotation::None,
+    );
     config.threads = 2;
     let caller = std::thread::spawn(move || {
         stance::pose::analyze_frames(&models, &frames, &config).expect("pass");
@@ -778,6 +782,57 @@ fn the_clip_pass_workers_run_below_normal() {
     assert_eq!(seen.len(), 4);
     assert!(seen.iter().all(|&p| p == lowered_from(base)), "{seen:?}");
     assert_eq!(caller, base, "the calling thread is left alone");
+}
+
+/// The priority of the thread each clip's pass ran on, and whether its
+/// workers had the hook, in the order they ran (one test only).
+#[cfg(any(target_os = "linux", windows))]
+static PASS_PRIORITY: Mutex<Vec<(i32, bool)>> = Mutex::new(Vec::new());
+
+#[cfg(any(target_os = "linux", windows))]
+fn priority_pass(_: &std::path::Path, config: &PoseConfig) -> stance::Result<PoseTrack> {
+    PASS_PRIORITY.lock().unwrap().push((
+        crate::pose::priority::current(),
+        config.on_worker_start.is_some(),
+    ));
+    Ok(track(1))
+}
+
+/// The throttle in effect when a clip starts sets its priority: below
+/// normal when throttled, the worker's own when unthrottled, also after a
+/// throttled clip on the same worker.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn an_unthrottled_clip_runs_at_normal_priority_and_a_throttled_one_below() {
+    use crate::pose::priority::{current, lowered_from};
+    let (bench, state) = state();
+    state.pose.clips.fake(priority_pass);
+    let base = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let base = current();
+                let order = [
+                    BodyTrackingThrottle::Quarter,
+                    BodyTrackingThrottle::Unthrottled,
+                    BodyTrackingThrottle::Half,
+                    BodyTrackingThrottle::Unthrottled,
+                ];
+                for (n, throttle) in (1..).zip(order) {
+                    bench.update(|c| c.body_tracking.throttle = throttle);
+                    let job = clip(&state, &bench, n);
+                    assert!(tracked(&state, &job), "{throttle:?}");
+                }
+                assert_eq!(current(), base, "the worker is left alone");
+                base
+            })
+            .join()
+            .expect("worker thread")
+    });
+    let low = lowered_from(base);
+    assert_eq!(
+        *PASS_PRIORITY.lock().unwrap(),
+        [(low, true), (base, false), (low, true), (base, false)]
+    );
 }
 
 /// The real pass on a stance clip (`STANCE_TEST_CLIP`, an `.avi` with
@@ -809,7 +864,7 @@ fn the_real_pass_tracks_a_clip_when_there_is_one() {
         }
     };
     let forked = shared.fork().expect("fork");
-    let config = clip_config(model, Rotation::None);
+    let config = clip_config(model, BodyTrackingThrottle::Quarter, Rotation::None);
     let (took, frames) = std::thread::spawn(move || {
         crate::pose::priority::lower_this_thread();
         let started = Instant::now();
@@ -822,6 +877,6 @@ fn the_real_pass_tracks_a_clip_when_there_is_one() {
     eprintln!(
         "clip pass: {frames} frames in {:.2} s on {} threads",
         took.as_secs_f64(),
-        clip_threads()
+        clip_threads(BodyTrackingThrottle::Quarter)
     );
 }

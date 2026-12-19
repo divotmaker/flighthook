@@ -7,9 +7,12 @@
 //! lapses or the mode changes, which forgets the tracked golfer. Frames reach the worker through a
 //! one-frame handoff: the camera's loop offers every frame, each replacing
 //! the one waiting, and the worker takes the newest when it is free, at most
-//! [`LIVE_FPS`] times a second. A frame replaced before the worker took it
-//! is skipped: never shown, never queued. So the live view runs at the pose
-//! rate, at most [`LIVE_FPS`], and each frame carries the pose found on it.
+//! `[body_tracking] live_rate` times a second ([`live_every`]; unthrottled,
+//! as soon as it is free). A frame replaced before the worker took it is
+//! skipped: never shown, never queued. So the live view runs at the pose
+//! rate, at most the live rate, and each frame carries the pose found on
+//! it. The rate is read with the settings for every frame, so a change
+//! applies from the next frame on.
 //! While the models are not ready, frames go out the same way without a
 //! pose.
 //!
@@ -25,7 +28,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use flighthook::{BodyTrackingSection, LivePose, LivePosture, PoseModel};
+use flighthook::{BodyTrackingLiveRate, BodyTrackingSection, LivePose, LivePosture, PoseModel};
 use stance::pose::{
     Image, OneEuro, OneEuroParams, PersonDetector, Pose, PoseEngine, PoseTracker, Rotation,
     decode_jpeg,
@@ -34,12 +37,13 @@ use tracing::warn;
 
 use super::swing::{LivePostureFilter, LiveSetup};
 
-/// Most frames a second put in a camera's live slot while it is watched;
-/// the frames in between are left out.
-pub const LIVE_FPS: u32 = 15;
-
-/// Least time from the start of one pose to the start of the next.
-const LIVE_EVERY: Duration = Duration::from_nanos(1_000_000_000 / LIVE_FPS as u64);
+/// Least time from the start of one pose to the start of the next at
+/// `rate`; `None` when unthrottled (no wait).
+#[must_use]
+pub fn live_every(rate: BodyTrackingLiveRate) -> Option<Duration> {
+    rate.fps()
+        .map(|fps| Duration::from_nanos(1_000_000_000 / u64::from(fps)))
+}
 
 /// How often a waiting worker looks at its stop flag.
 const STOP_POLL: Duration = Duration::from_millis(100);
@@ -238,19 +242,20 @@ fn run(
     let mut build_after: Option<Instant> = None;
     let mut smoother = Smoother::default();
     let mut posture = LivePostureFilter::default();
-    let mut last_start: Option<Instant> = None;
+    // When the next pose may start, by the live rate of the last one.
+    let mut next_start: Option<Instant> = None;
     let mut last_time: Option<u64> = None;
     let mut warned = false;
     loop {
-        if let Some(start) = last_start
-            && !pace(handoff, start + LIVE_EVERY, now)
+        if let Some(due) = next_start
+            && !pace(handoff, due, now)
         {
             return;
         }
         let Some(offer) = take(handoff) else {
             return;
         };
-        last_start = Some(now());
+        let start = now();
         // The filters need time to move forwards.
         if last_time.is_some_and(|t| offer.time_ns <= t) {
             smoother.reset();
@@ -262,6 +267,7 @@ fn run(
             posture: setup,
             rotation,
         } = settings();
+        next_start = live_every(s.live_rate).map(|every| start + every);
         let made_for = |c: &Current| {
             c.model == s.model && c.detect_every == s.detect_every && c.rotation == rotation
         };

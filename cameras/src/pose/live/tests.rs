@@ -297,54 +297,93 @@ fn the_newest_frame_wins_and_frames_offered_while_busy_are_skipped() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
-/// At most one frame per `LIVE_EVERY` on the worker's clock, the
-/// newest one: a frame offered sooner waits, and is replaced by the next.
-#[test]
-fn the_rate_is_held_to_the_live_rate() {
+/// A worker on the frozen clock it returns with, at `rate`.
+fn worker_at(rate: BodyTrackingLiveRate) -> (LiveWorker, Published, Arc<Mutex<Instant>>, Instant) {
     let calls = Arc::new(AtomicUsize::new(0));
-    let built = Arc::clone(&calls);
     let build: Build =
-        Box::new(move |s, _| Some(fake_tracker(Duration::ZERO, &built, true, s.detect_every)));
+        Box::new(move |s, _| Some(fake_tracker(Duration::ZERO, &calls, true, s.detect_every)));
     let (publish, published) = publisher();
     let t0 = Instant::now();
     let clock = Arc::new(Mutex::new(t0));
     let read = Arc::clone(&clock);
-    let worker = LiveWorker::start_on(
-        "camera.0",
-        settings(live_section()),
-        build,
-        publish,
-        move || *read.lock().unwrap(),
-    )
+    let mut section = live_section();
+    section.live_rate = rate;
+    let worker = LiveWorker::start_on("camera.0", settings(section), build, publish, move || {
+        *read.lock().unwrap()
+    })
     .unwrap();
-    let set = |t: Instant| *clock.lock().unwrap() = t;
-    // A 120 fps camera: frame k at (k − 1)/120 s.
-    let frame = Duration::from_nanos(8_333_333);
-    let mut n = 1u64;
-    worker.offer(n, numbered_jpeg(1));
-    wait_for(&published, 1);
-    for round in 1..=3u32 {
-        let due = t0 + LIVE_EVERY * round;
-        // Every frame before the next start waits: each one offered
-        // replaces the one before it.
-        let mut replaced = 0;
-        loop {
-            let at = t0 + frame * u32::try_from(n).unwrap();
-            if at >= due {
-                break;
+    (worker, published, clock, t0)
+}
+
+#[test]
+fn the_live_rate_sets_the_least_time_between_poses() {
+    let every = |rate| live_every(rate).map(|d: Duration| d.as_nanos());
+    assert_eq!(every(BodyTrackingLiveRate::Fifteen), Some(66_666_666));
+    assert_eq!(every(BodyTrackingLiveRate::Thirty), Some(33_333_333));
+    assert_eq!(every(BodyTrackingLiveRate::Sixty), Some(16_666_666));
+    assert_eq!(every(BodyTrackingLiveRate::Unthrottled), None);
+}
+
+/// At most one frame per [`live_every`] of the live rate on the worker's
+/// clock, the newest one: a frame offered sooner waits, and is replaced by
+/// the next.
+#[test]
+fn the_rate_is_held_to_the_live_rate() {
+    for (rate, fps) in [
+        (BodyTrackingLiveRate::Fifteen, 15u64),
+        (BodyTrackingLiveRate::Thirty, 30),
+        (BodyTrackingLiveRate::Sixty, 60),
+    ] {
+        let (worker, published, clock, t0) = worker_at(rate);
+        let every = live_every(rate).unwrap();
+        let set = |t: Instant| *clock.lock().unwrap() = t;
+        // A 240 fps camera: frame k at (k − 1)/240 s.
+        let frame = Duration::from_nanos(4_166_666);
+        let step = 240 / fps;
+        let mut n = 1u64;
+        worker.offer(n, numbered_jpeg(1));
+        wait_for(&published, 1);
+        for round in 1..=3u32 {
+            let due = t0 + every * round;
+            // Every frame before the next start waits: each one offered
+            // replaces the one before it.
+            let mut replaced = 0u64;
+            loop {
+                let at = t0 + frame * u32::try_from(n).unwrap();
+                if at >= due {
+                    break;
+                }
+                set(at);
+                n += 1;
+                replaced += u64::from(worker.offer(n, numbered_jpeg(1)));
             }
-            set(at);
-            n += 1;
-            replaced += usize::from(worker.offer(n, numbered_jpeg(1)));
+            assert_eq!(replaced, step - 1, "{fps}: round {round}");
+            set(due);
+            wait_for(&published, 1 + round as usize);
         }
-        assert!(replaced >= 6, "round {round}: {replaced} replaced");
-        set(due);
-        wait_for(&published, 1 + round as usize);
+        drop(worker);
+        let times: Vec<u64> = published.lock().unwrap().iter().map(|(t, _)| *t).collect();
+        // The newest frame before each start: 240 / fps frames apart.
+        assert_eq!(
+            times,
+            [1, 1 + step, 1 + 2 * step, 1 + 3 * step],
+            "{fps} a second"
+        );
+    }
+}
+
+/// Unthrottled, the worker takes each frame as soon as it is free: on a
+/// clock that never moves, every frame offered goes out.
+#[test]
+fn an_unthrottled_live_rate_does_not_wait() {
+    let (worker, published, _clock, _) = worker_at(BodyTrackingLiveRate::Unthrottled);
+    for n in 1..=4u8 {
+        worker.offer(u64::from(n), numbered_jpeg(n));
+        wait_for(&published, usize::from(n));
     }
     drop(worker);
     let times: Vec<u64> = published.lock().unwrap().iter().map(|(t, _)| *t).collect();
-    // The newest frame before each 1/15 s: 8 frames apart at 120 fps.
-    assert_eq!(times, [1, 9, 17, 25]);
+    assert_eq!(times, [1, 2, 3, 4]);
 }
 
 #[test]

@@ -30,7 +30,8 @@
 //!
 //! With body tracking in Live mode (alpha, `flighthook_cameras::pose`), a
 //! watched live view's frames go through the camera's body tracking worker,
-//! which puts each in the live slot with the golfer's keypoints on it, and
+//! which puts each in the live slot with the golfer's keypoints on it (at
+//! most `[body_tracking] live_rate` times a second), and
 //! every saved clip is queued for body tracking of the whole swing. In
 //! Historical mode a clip is tracked when a viewer asks for it
 //! (`Cameras::request`).
@@ -58,7 +59,7 @@ use tracing::{debug, info, warn};
 
 use crate::clips::{self, ClipShot, clip_impact};
 use crate::pose::clips::{ClipJob, ClipTiming};
-use crate::pose::live::{self, LIVE_FPS, LiveWorker};
+use crate::pose::live::{self, LiveWorker};
 use crate::pose::models;
 use crate::settings;
 use crate::{Cameras, Event, Out};
@@ -80,6 +81,10 @@ const TELEMETRY_EVERY: Duration = Duration::from_secs(2);
 
 /// How often the newest frame is put in the camera's still slot.
 const STILL_EVERY: Duration = Duration::from_millis(500);
+
+/// Most frames a second put in a camera's live slot while it is watched
+/// without body tracking; the frames in between are left out.
+pub(crate) const LIVE_FPS: u32 = 15;
 
 /// Least time between two live frames.
 const LIVE_EVERY: Duration = Duration::from_nanos(1_000_000_000 / LIVE_FPS as u64);
@@ -190,7 +195,7 @@ impl LiveGate {
 /// Where a capture pass's newest frame goes while a viewer watches the
 /// live view: with body tracking Live, to the camera's body tracking worker
 /// (`pose:camera.N`), which puts it in the live slot with its pose at the
-/// pose rate (at most [`LIVE_FPS`]); otherwise straight into the slot,
+/// pose rate (at most `[body_tracking] live_rate`); otherwise straight into the slot,
 /// paced by [`LiveGate`]. The worker runs only while the camera is watched
 /// in Live mode: a lapsed watch or another mode stops it, and the next
 /// viewer gets a fresh tracker.
@@ -1252,8 +1257,8 @@ pub(crate) fn save(
         // Body tracking of the clip in Live mode, announced on `raw`: its
         // keypoints are files beside the clip, worth announcing even when
         // this camera has been restarted since.
-        if cameras.settings().body_tracking().mode == BodyTrackingMode::Live {
-            let job = ClipJob {
+        let job =
+            (cameras.settings().body_tracking().mode == BodyTrackingMode::Live).then(|| ClipJob {
                 avi: files.avi.clone(),
                 slot: slot.clone(),
                 camera: actor.to_owned(),
@@ -1262,16 +1267,10 @@ pub(crate) fn save(
                 hand,
                 golfer,
                 impact_ns: clip_impact(sidecar),
-                written: Instant::now(),
                 on_demand: false,
                 timing,
                 out: Arc::clone(raw),
-            };
-            cameras
-                .pose
-                .clips
-                .push(cameras, job, crate::pose::clips::bound(cameras));
-        }
+            });
         out(Event::Video {
             keys,
             position: video.position,
@@ -1282,6 +1281,13 @@ pub(crate) fn save(
             complete: video.complete,
             dropped: video.dropped,
         });
+        // After the clip's Video, so its Pose and Swing always follow it.
+        if let Some(job) = job {
+            cameras
+                .pose
+                .clips
+                .push(cameras, job, crate::pose::clips::bound(cameras));
+        }
     }
     if !done.removed.is_empty() {
         out(Event::VideoRemoved { keys: done.removed });

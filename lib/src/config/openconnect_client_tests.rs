@@ -88,6 +88,8 @@ fn every_field() -> FlighthookConfig {
         body_tracking: BodyTrackingSection {
             mode: BodyTrackingMode::Live,
             model: PoseModel::RtmposeS,
+            throttle: BodyTrackingThrottle::Half,
+            live_rate: BodyTrackingLiveRate::Sixty,
             min_score: 0.45,
             smoothing: 2.0,
             detect_every: 5,

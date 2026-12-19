@@ -222,6 +222,8 @@ impl ReplayForm {
 pub(crate) struct BodyTrackingForm {
     pub(crate) mode: BodyTrackingMode,
     pub(crate) model: PoseModel,
+    pub(crate) throttle: BodyTrackingThrottle,
+    pub(crate) live_rate: BodyTrackingLiveRate,
     pub(crate) show_skeleton: bool,
     pub(crate) min_score: String,
     pub(crate) smoothing: String,
@@ -234,6 +236,8 @@ impl BodyTrackingForm {
         Self {
             mode: s.mode,
             model: s.model,
+            throttle: s.throttle,
+            live_rate: s.live_rate,
             show_skeleton: s.show_skeleton,
             min_score: format_distance_value(s.min_score),
             smoothing: format_distance_value(s.smoothing),
@@ -286,6 +290,8 @@ impl BodyTrackingForm {
         let mut s = BodyTrackingSection::default();
         s.mode = self.mode;
         s.model = self.model;
+        s.throttle = self.throttle;
+        s.live_rate = self.live_rate;
         s.min_score = self.min_score_value()?;
         s.smoothing = self.smoothing_value()?;
         s.detect_every = self.detect_every_value()?;

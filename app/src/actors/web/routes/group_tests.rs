@@ -1816,6 +1816,8 @@ async fn a_body_tracking_save_writes_that_section_alone() {
     body.default_units = flighthook::UnitSystem::Metric;
     body.replay.keep_shots = 5;
     body.body_tracking.min_score = 0.55;
+    body.body_tracking.throttle = flighthook::BodyTrackingThrottle::Unthrottled;
+    body.body_tracking.live_rate = flighthook::BodyTrackingLiveRate::Thirty;
     let _ = save_settings(
         &state,
         Some("body_tracking"),
