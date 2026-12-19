@@ -67,6 +67,7 @@ fn every_field() -> FlighthookConfig {
             auto_chip_actor_id: Some("2222222222222222".into()),
         },
         shot_grouping: ShotGrouping::ByClub,
+        number_keys: false,
         simulation: SimulationSection {
             actor_id: None,
             mode: SimMode::Force,

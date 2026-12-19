@@ -176,6 +176,8 @@ pub(crate) enum GeneralCard {
 pub(crate) struct SettingsForm {
     pub(crate) default_units: UnitSystem,
     pub(crate) shot_grouping: ShotGrouping,
+    /// The number keys pick the header's tabs.
+    pub(crate) number_keys: bool,
     pub(crate) simulation: SimulationForm,
     pub(crate) replay: ReplayForm,
     pub(crate) body_tracking: BodyTrackingForm,
@@ -213,6 +215,7 @@ impl Default for SettingsForm {
         Self {
             default_units: UnitSystem::default(),
             shot_grouping: ShotGrouping::default(),
+            number_keys: true,
             simulation: SimulationForm::default(),
             replay: ReplayForm::default(),
             body_tracking: BodyTrackingForm::from_section(&BodyTrackingSection::default()),
@@ -264,6 +267,7 @@ impl SettingsForm {
         if !self.global_dirty {
             self.default_units = s.default_units;
             self.shot_grouping = s.shot_grouping;
+            self.number_keys = s.number_keys;
             self.simulation = SimulationForm::from_section(&s.simulation, s.default_units);
             self.replay = ReplayForm::from_section(&s.replay);
             self.body_tracking = BodyTrackingForm::from_section(&s.body_tracking);
@@ -342,6 +346,7 @@ impl SettingsForm {
                 .map(|c| c.frp.clone())
                 .unwrap_or_default(),
             shot_grouping: self.shot_grouping,
+            number_keys: self.number_keys,
             simulation: self.simulation.to_section_or_loaded(),
             replay: self.replay.to_section_or_loaded(),
             body_tracking: self.body_tracking.to_section_or_loaded(),
@@ -652,6 +657,7 @@ impl SettingsForm {
         let saved = self.original_config.clone().unwrap_or_default();
         self.default_units = saved.default_units;
         self.shot_grouping = saved.shot_grouping;
+        self.number_keys = saved.number_keys;
         self.simulation = SimulationForm::from_section(&saved.simulation, saved.default_units);
         self.replay = ReplayForm::from_section(&saved.replay);
         self.body_tracking = BodyTrackingForm::from_section(&saved.body_tracking);
@@ -713,6 +719,7 @@ impl SettingsForm {
         let mut config = self.saved_config();
         config.default_units = self.default_units;
         config.shot_grouping = self.shot_grouping;
+        config.number_keys = self.number_keys;
         config.simulation = self.simulation.to_section_or_loaded();
         config.replay = self.replay.to_section_or_loaded();
         config.body_tracking = self.body_tracking.to_section_or_loaded();
@@ -734,6 +741,12 @@ impl SettingsForm {
         self.original_config
             .as_ref()
             .is_some_and(|c| c.simulation.auto_chip)
+    }
+
+    /// Whether the saved settings let the number keys pick the header's
+    /// tabs. True until the settings have loaded, as the default is.
+    pub(crate) fn number_keys_enabled(&self) -> bool {
+        self.original_config.as_ref().is_none_or(|c| c.number_keys)
     }
 
     /// Whether the saved settings show the camera cards in the Shots tab's
@@ -818,6 +831,7 @@ pub(crate) fn switchable(type_key: &str) -> bool {
 pub(super) fn global_matches(a: &FlighthookConfig, b: &FlighthookConfig) -> bool {
     a.default_units == b.default_units
         && a.shot_grouping == b.shot_grouping
+        && a.number_keys == b.number_keys
         && a.simulation == b.simulation
         && a.replay == b.replay
         && a.body_tracking == b.body_tracking
@@ -827,6 +841,7 @@ pub(super) fn global_matches(a: &FlighthookConfig, b: &FlighthookConfig) -> bool
 pub(super) fn copy_global(to: &mut FlighthookConfig, from: &FlighthookConfig) {
     to.default_units = from.default_units;
     to.shot_grouping = from.shot_grouping;
+    to.number_keys = from.number_keys;
     to.simulation = from.simulation.clone();
     to.replay = from.replay.clone();
     to.body_tracking = from.body_tracking.clone();

@@ -509,6 +509,7 @@ mod tests {
             frp: _,
             selected_golfer: _,
             shot_grouping: _,
+            number_keys: _,
             simulation: _,
             webserver: _,
             mevo: _,

@@ -232,6 +232,23 @@ fn shot_grouping_parses_from_toml_and_writes_back() {
 }
 
 #[test]
+fn number_keys_default_on_and_are_written_only_when_off() {
+    let c: FlighthookConfig = toml::from_str(GOLDEN_DEFAULT_TOML).expect("parses");
+    assert!(c.number_keys);
+    assert!(FlighthookConfig::default().number_keys);
+    let out = toml::to_string_pretty(&c).expect("ser");
+    assert!(!out.contains("number_keys"), "{out}");
+
+    let file = format!("number_keys = false\n{GOLDEN_DEFAULT_TOML}");
+    let c: FlighthookConfig = toml::from_str(&file).expect("parses");
+    assert!(!c.number_keys);
+    let out = toml::to_string_pretty(&c).expect("ser");
+    assert!(out.contains("number_keys = false\n"), "{out}");
+    let back: FlighthookConfig = toml::from_str(&out).expect("parses");
+    assert_eq!(back, c);
+}
+
+#[test]
 fn simulation_table_round_trips() {
     let src = "[simulation]\nmode = \"off\"\naltitude = \"5280ft\"\ntemperature_c = 30.0\nsurface = \"green\"\n";
     let file = format!("{src}\n[webserver.0]\nname = \"Web Server\"\nbind = \"0.0.0.0:5880\"\n");

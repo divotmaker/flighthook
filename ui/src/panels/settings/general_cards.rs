@@ -75,8 +75,8 @@ impl FlighthookApp {
         }
     }
 
-    /// The Global card: units, default shot view and the Auto-Chip UI
-    /// helper. Its edit controls are disabled unless `editable`.
+    /// The Global card: units, default shot view, the Auto-Chip UI helper
+    /// and the number keys. Its edit controls are disabled unless `editable`.
     pub(crate) fn render_global_card(
         &mut self,
         ctx: &egui::Context,
@@ -172,6 +172,14 @@ impl FlighthookApp {
                     }
                 });
             if changed {
+                self.settings.mark_general(GeneralCard::Global);
+            }
+        });
+        ui.horizontal(|ui| {
+            field_indent(ui);
+            let check = ui.checkbox(&mut self.settings.number_keys, "Number keys switch tabs");
+            devices::mark(ui, || "number_keys".to_owned(), &check);
+            if check.changed() {
                 self.settings.mark_general(GeneralCard::Global);
             }
         });

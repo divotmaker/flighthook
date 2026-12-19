@@ -1824,44 +1824,53 @@ fn an_unknown_golfer_is_numbered_the_same_wherever_it_is_named() {
     );
 }
 
+/// Two passes on `ctx` with the header drawn, the second with key `k`
+/// pressed and released and `modifiers` held, and a text field under the
+/// bar that takes the focus when `field` is set. Returns the tab shown.
+fn press(
+    ctx: &egui::Context,
+    app: &mut FlighthookApp,
+    k: egui::Key,
+    modifiers: egui::Modifiers,
+    field: bool,
+) -> (Tab, ShotsPane) {
+    let mut text = String::new();
+    for events in [
+        Vec::new(),
+        [true, false]
+            .map(|pressed| Event::Key {
+                key: k,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            })
+            .to_vec(),
+    ] {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0))),
+            modifiers,
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            app.render_header_in_test(ctx);
+            if field {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.text_edit_singleline(&mut text).request_focus();
+                });
+            }
+        });
+    }
+    (app.active_tab, app.shots_pane)
+}
+
 /// Number keys 1 to 9 pick the tabs in the order shown, as a click would:
 /// a key past the last tab, a key with a modifier, a disabled tab's key
 /// and a key typed into a focused text field change nothing.
 #[test]
 fn number_keys_pick_the_shown_tabs_in_order() {
-    // One pass with key `k` pressed and released, `modifiers` held, and a
-    // text field under the bar that takes the focus when `field` is set.
-    let run = |ctx: &egui::Context, app: &mut FlighthookApp, k, modifiers, field: bool| {
-        let mut text = String::new();
-        for events in [
-            Vec::new(),
-            [true, false]
-                .map(|pressed| Event::Key {
-                    key: k,
-                    physical_key: None,
-                    pressed,
-                    repeat: false,
-                    modifiers,
-                })
-                .to_vec(),
-        ] {
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0))),
-                modifiers,
-                events,
-                ..Default::default()
-            };
-            let _ = ctx.run(input, |ctx| {
-                app.render_header_in_test(ctx);
-                if field {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.text_edit_singleline(&mut text).request_focus();
-                    });
-                }
-            });
-        }
-        (app.active_tab, app.shots_pane)
-    };
+    let run = press;
     let none = egui::Modifiers::NONE;
     let mut app = bar_app(0);
     let mut config = app.settings.saved_config_ref().cloned().unwrap();
@@ -1904,4 +1913,174 @@ fn number_keys_pick_the_shown_tabs_in_order() {
         (Tab::Shots, ShotsPane::Data)
     );
     assert_eq!(run(&ctx, &mut app, Num3, none, false).0, Tab::Devices);
+}
+
+/// Saved settings in which one camera is configured, so every tab is usable.
+fn with_camera(app: &mut FlighthookApp) {
+    let mut config = app.settings.saved_config_ref().cloned().unwrap();
+    config.camera.insert(
+        "0".into(),
+        flighthook::CameraSection {
+            camera: flighthook::CameraSection::TEST_PATTERN.into(),
+            ..Default::default()
+        },
+    );
+    app.settings.load_from(&config);
+    app.cameras_supported = true;
+}
+
+/// A Ctrl+Tab lands on the next tab in the order shown, Ctrl+Shift+Tab on
+/// the previous one, both wrapping at the ends and skipping a disabled tab,
+/// each as a click on it would act. A Tab typed into a text field, and a
+/// Tab with other modifiers, change nothing.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn ctrl_tab_steps_through_the_usable_tabs_and_wraps() {
+    let ctrl = egui::Modifiers::CTRL;
+    let ctrl_shift = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    let mut app = bar_app(0);
+    with_camera(&mut app);
+    let (ctx, _) = settled(&mut app, 1600.0);
+    let tab = egui::Key::Tab;
+    let mut order = Vec::new();
+    for _ in 0..5 {
+        order.push(press(&ctx, &mut app, tab, ctrl, false));
+    }
+    assert_eq!(
+        order,
+        [
+            (Tab::Shots, ShotsPane::Cameras),
+            (Tab::Devices, ShotsPane::Cameras),
+            (Tab::Log, ShotsPane::Cameras),
+            (Tab::Shots, ShotsPane::Data),
+            (Tab::Shots, ShotsPane::Cameras),
+        ]
+    );
+    // Backwards from Cameras, wrapping from the first tab to the last.
+    let mut order = Vec::new();
+    for _ in 0..4 {
+        order.push(press(&ctx, &mut app, tab, ctrl_shift, false));
+    }
+    assert_eq!(
+        order,
+        [
+            (Tab::Shots, ShotsPane::Data),
+            (Tab::Log, ShotsPane::Data),
+            (Tab::Devices, ShotsPane::Data),
+            (Tab::Shots, ShotsPane::Cameras),
+        ]
+    );
+    assert_eq!(press(&ctx, &mut app, tab, ctrl, false).0, Tab::Devices);
+    // Not while a text field has the keyboard, and not without Ctrl.
+    assert_eq!(press(&ctx, &mut app, tab, ctrl, true).0, Tab::Devices);
+    let none = egui::Modifiers::NONE;
+    assert_eq!(press(&ctx, &mut app, tab, none, false).0, Tab::Devices);
+    assert_eq!(
+        press(&ctx, &mut app, tab, egui::Modifiers::SHIFT, false).0,
+        Tab::Devices
+    );
+
+    // Without a camera the Cameras tab is disabled and skipped both ways.
+    let mut app = bar_app(0);
+    let (ctx, _) = settled(&mut app, 1600.0);
+    assert_eq!(press(&ctx, &mut app, tab, ctrl, false).0, Tab::Devices);
+    assert_eq!(
+        press(&ctx, &mut app, tab, ctrl_shift, false),
+        (Tab::Shots, ShotsPane::Data)
+    );
+}
+
+/// The stepping rule on its own: wraps, skips the unusable, and finds
+/// nothing when no other tab can be picked.
+#[test]
+fn step_tab_wraps_and_skips_the_unusable() {
+    let all = [true; 4];
+    assert_eq!(step_tab(&all, 0, true), Some(1));
+    assert_eq!(step_tab(&all, 3, true), Some(0));
+    assert_eq!(step_tab(&all, 0, false), Some(3));
+    assert_eq!(step_tab(&all, 2, false), Some(1));
+    let no_cameras = [true, false, true, true];
+    assert_eq!(step_tab(&no_cameras, 0, true), Some(2));
+    assert_eq!(step_tab(&no_cameras, 2, false), Some(0));
+    assert_eq!(step_tab(&no_cameras, 3, true), Some(0));
+    assert_eq!(step_tab(&[false; 4], 0, true), None);
+    assert_eq!(step_tab(&[true, false, false, false], 0, true), None);
+}
+
+/// A Ctrl+Tab does not also move the keyboard focus the way egui's own Tab
+/// handling would.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn ctrl_tab_leaves_the_keyboard_focus_where_it_is() {
+    let mut app = bar_app(0);
+    with_camera(&mut app);
+    let (ctx, _) = settled(&mut app, 1600.0);
+    let id = egui::Id::new("a_button");
+    for _ in 0..3 {
+        for events in [
+            Vec::new(),
+            vec![Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::CTRL,
+            }],
+        ] {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0))),
+                modifiers: egui::Modifiers::CTRL,
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                app.render_header_in_test(ctx);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let first = ui.button("first");
+                    let second = ui.interact(
+                        first.rect.translate(vec2(0.0, 60.0)),
+                        id,
+                        egui::Sense::click(),
+                    );
+                    if ui.ctx().memory(|m| m.focused()).is_none() {
+                        second.request_focus();
+                    }
+                    ui.interact(
+                        first.rect.translate(vec2(0.0, 120.0)),
+                        id.with(1),
+                        egui::Sense::click(),
+                    );
+                });
+            });
+        }
+    }
+    assert_eq!(ctx.memory(|m| m.focused()), Some(id));
+}
+
+/// With the setting off the number keys do nothing, and Ctrl+Tab still
+/// steps; turned on again, the keys work.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn number_keys_do_nothing_with_the_setting_off() {
+    let mut app = bar_app(0);
+    with_camera(&mut app);
+    let (ctx, _) = settled(&mut app, 1600.0);
+    let none = egui::Modifiers::NONE;
+    let mut config = app.settings.saved_config_ref().cloned().unwrap();
+    config.number_keys = false;
+    app.settings.load_from(&config);
+    assert_eq!(
+        press(&ctx, &mut app, egui::Key::Num3, none, false).0,
+        Tab::Shots
+    );
+    assert_eq!(
+        press(&ctx, &mut app, egui::Key::Tab, egui::Modifiers::CTRL, false),
+        (Tab::Shots, ShotsPane::Cameras)
+    );
+    config.number_keys = true;
+    app.settings.load_from(&config);
+    assert_eq!(
+        press(&ctx, &mut app, egui::Key::Num3, none, false).0,
+        Tab::Devices
+    );
 }

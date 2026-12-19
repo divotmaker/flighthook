@@ -554,7 +554,9 @@ monitors that miss short chips.
 
 The header runs across the top of every tab. On the left, four icons pick the
 tab: **Shots**, **Cameras** (hover text points to Settings while no camera is added),
-**Settings** and **Log**. Keys **1** to **4** pick the same tabs, in that order, unless a text field has the keyboard.
+**Settings** and **Log**. Keys **1** to **4** pick the same tabs, in that order, unless a text field has the keyboard;
+turn them off with **Number keys switch tabs** in Settings. In the desktop app, Ctrl+Tab and Ctrl+Shift+Tab move to
+the next and previous tab.
 On the right, by role, from the left:
 
 - **Energy**: the batteries of the devices that report one. It shows only

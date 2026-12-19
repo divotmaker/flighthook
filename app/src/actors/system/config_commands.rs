@@ -65,6 +65,7 @@ pub(super) fn apply_config_command(
             state.system.update(|p| {
                 p.default_units = config.default_units;
                 p.shot_grouping = config.shot_grouping;
+                p.number_keys = config.number_keys;
                 p.simulation = config.simulation.clone();
                 p.replay = config.replay.clone();
                 p.body_tracking = config.body_tracking.clone();

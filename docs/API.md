@@ -1876,6 +1876,8 @@ Full persisted config (mirrors `config.toml`).
 - `shot_grouping`: the Shots tab's default view, [`ShotGrouping`](#shotgrouping),
   `"by_set"` by default. It does not change how
   [sets](#get-apiblocks) are assigned. Omitted while at the default
+- `number_keys`: whether the dashboard's number keys 1 to 9 pick the header's tabs, boolean, `true` by default.
+  Omitted while `true`. Ctrl+Tab in the desktop app does not depend on it
 - `simulation` (beta) holds the settings for simulated values: `mode`
   ([`SimMode`](#simmode), default `"on"`, omitted while `"on"`), `altitude`
   (unit-tagged distance, default `"0ft"`, valid 0 to 5000 m), `temperature_c`
@@ -2193,7 +2195,7 @@ returns the response once it has applied it.
     carries for it. A `scope` naming a section the body omits removes that
     actor.
   - `global` writes only the global settings (`default_units`,
-    `shot_grouping`, `simulation`, `replay`, `body_tracking`) from the body; every actor section of the live config is kept, whatever the body
+    `shot_grouping`, `number_keys`, `simulation`, `replay`, `body_tracking`) from the body; every actor section of the live config is kept, whatever the body
     carries for it. Every actor is reconciled.
   - `body_tracking` writes only the body's `body_tracking` section; every
     other setting of the live config is kept, whatever the body carries for

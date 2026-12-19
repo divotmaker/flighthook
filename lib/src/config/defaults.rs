@@ -19,6 +19,7 @@ impl Default for FlighthookConfig {
             frp: FrpSection::default(),
             selected_golfer: None,
             shot_grouping: ShotGrouping::default(),
+            number_keys: true,
             simulation: SimulationSection::default(),
             replay: ReplaySection::default(),
             body_tracking: BodyTrackingSection::default(),

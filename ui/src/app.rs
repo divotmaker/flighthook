@@ -55,6 +55,9 @@ pub struct FlighthookApp {
     pub(crate) turn_golfer: Option<String>,
     /// The top bar's open dropdown.
     pub(crate) header_menu: Option<crate::topbar::HeaderMenu>,
+    /// A Ctrl+Tab (`true`) or Ctrl+Shift+Tab (`false`) pressed this frame,
+    /// until the nav acts on it. Desktop app only.
+    pub(crate) tab_step: Option<bool>,
     /// Whether the view follows the turn (session state; default on).
     pub(crate) follow_turns: bool,
     /// The toast showing: its text and when it was set (input time, s).
@@ -311,6 +314,7 @@ impl FlighthookApp {
             selected_club: None,
             turn_golfer: None,
             header_menu: None,
+            tab_step: None,
             follow_turns: true,
             toast: None,
             #[cfg(test)]

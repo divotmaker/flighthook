@@ -307,6 +307,7 @@ pub struct FlighthookConfig {
     pub frp: FrpSection,                   // [frp]: flighthook's own actor ids
     pub selected_golfer: Option<String>,   // the golfer picked last
     pub shot_grouping: ShotGrouping,       // default Shots view
+    pub number_keys: bool,                 // keys 1 to 9 pick the tabs, default true
     pub golfers: Vec<GolferRecord>,        // [[golfers]], display order
     pub simulation: SimulationSection,     // [simulation], omitted at defaults
     pub replay: ReplaySection,             // [replay], omitted at defaults

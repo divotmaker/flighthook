@@ -134,6 +134,7 @@ impl LegacyFlighthookConfig {
             frp: flighthook::FrpSection::default(),
             selected_golfer: None,
             shot_grouping: flighthook::ShotGrouping::default(),
+            number_keys: true,
             simulation: self.simulation,
             webserver,
             mevo: self.mevo,

@@ -3782,6 +3782,39 @@ fn the_replay_card_saves_the_shot_cards_checkbox() {
     assert!(app.settings.shot_cards_enabled());
 }
 
+#[test]
+fn the_global_card_saves_the_number_keys_checkbox() {
+    let screen = Screen::new();
+    let mut app = app();
+    let saved = app.settings.to_request();
+    app.settings.load_from(&saved);
+    // As loaded: on, nothing to save.
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(app.settings.number_keys);
+    assert!(app.settings.number_keys_enabled());
+    assert!(!marks.contains_key("save:global"));
+    // Unticked: saved with the global settings; the keys follow the saved
+    // setting.
+    let marks = screen.click_mark(&mut app, &marks, "number_keys");
+    assert!(!app.settings.number_keys);
+    assert!(enabled(&marks, "save:global"));
+    assert!(!app.settings.build_global_request().number_keys);
+    assert!(app.settings.number_keys_enabled(), "not saved yet");
+    let mut off = app.settings.build_global_request();
+    app.settings.global_dirty = false;
+    app.settings.load_from(&off);
+    assert!(!app.settings.number_keys);
+    assert!(!app.settings.number_keys_enabled());
+    // Ticked again and saved.
+    let marks = screen.frame(&mut app, Vec::new());
+    let _ = screen.click_mark(&mut app, &marks, "number_keys");
+    assert!(app.settings.build_global_request().number_keys);
+    off.number_keys = true;
+    app.settings.global_dirty = false;
+    app.settings.load_from(&off);
+    assert!(app.settings.number_keys_enabled());
+}
+
 // ----- Fixed-height cards and Reconnect -----
 
 /// Every card on the Devices tab, in card order.

@@ -253,9 +253,17 @@ pub(crate) fn touch_tip_open(response: &egui::Response, tapped: bool) -> bool {
         == Some(response.id)
 }
 
+/// Whether the tab keys may act: no text field has the keyboard and no
+/// modal is open, so a key typed into a field stays there.
+fn tab_keys_free(ctx: &egui::Context) -> bool {
+    let (focused, modal) = ctx.memory(|m| (m.focused(), m.top_modal_layer()));
+    let typing = focused.is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
+    !typing && modal.is_none()
+}
+
 /// The tab index (0 to 8) of the number key 1 to 9 pressed this frame,
-/// without modifiers. None while a text field has the keyboard or a modal
-/// is open, so a number typed into a field stays there.
+/// without modifiers. None while the tab keys are not free
+/// ([`tab_keys_free`]).
 fn number_key(ctx: &egui::Context) -> Option<usize> {
     const KEYS: [egui::Key; 9] = [
         egui::Key::Num1,
@@ -268,9 +276,7 @@ fn number_key(ctx: &egui::Context) -> Option<usize> {
         egui::Key::Num8,
         egui::Key::Num9,
     ];
-    let (focused, modal) = ctx.memory(|m| (m.focused(), m.top_modal_layer()));
-    let typing = focused.is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
-    if typing || modal.is_some() {
+    if !tab_keys_free(ctx) {
         return None;
     }
     ctx.input(|i| {
@@ -279,6 +285,49 @@ fn number_key(ctx: &egui::Context) -> Option<usize> {
         }
         KEYS.iter().position(|k| i.key_pressed(*k))
     })
+}
+
+/// Whether Ctrl+Tab (`Some(true)`) or Ctrl+Shift+Tab (`Some(false)`) was
+/// pressed this frame, while the tab keys are free ([`tab_keys_free`]). The
+/// key is consumed, and the focus move egui makes for a Tab is dropped, so
+/// nothing else acts on it.
+#[cfg(not(target_arch = "wasm32"))]
+fn ctrl_tab(ctx: &egui::Context) -> Option<bool> {
+    if !tab_keys_free(ctx) {
+        return None;
+    }
+    let forward = ctx.input_mut(|i| {
+        if i.consume_key(
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+            egui::Key::Tab,
+        ) {
+            Some(false)
+        } else if i.consume_key(egui::Modifiers::CTRL, egui::Key::Tab) {
+            Some(true)
+        } else {
+            None
+        }
+    });
+    if forward.is_some() {
+        ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    }
+    forward
+}
+
+/// The tab a Ctrl+Tab lands on: the next usable one after `selected` in
+/// the order shown (the previous one when not `forward`), wrapping at the
+/// ends. None when no other tab is usable.
+fn step_tab(usable: &[bool], selected: usize, forward: bool) -> Option<usize> {
+    let n = usable.len();
+    (1..n)
+        .map(|k| {
+            if forward {
+                (selected + k) % n
+            } else {
+                (selected + n - k) % n
+            }
+        })
+        .find(|&i| usable[i])
 }
 
 /// The 40 px hit area at `rect`, enabled or not, named for the tests.
@@ -658,6 +707,11 @@ impl FlighthookApp {
     /// the title while it fits, and the nav is the [`Self::render_tab_bar`]
     /// at the bottom.
     pub(crate) fn render_header(&mut self, ctx: &egui::Context) {
+        // Before any widget, so egui's own Tab focus move never happens.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.tab_step = ctrl_tab(ctx);
+        }
         egui::TopBottomPanel::top("header")
             .frame(egui::Frame::new().fill(theme::SURFACE))
             .exact_height(BAR_HEIGHT)
@@ -764,8 +818,20 @@ impl FlighthookApp {
             ),
             ("log", "Log", &icons::NAV_LOG, self.active_tab == Tab::Log),
         ];
-        // Keys 1 to 9 pick the shown tabs in order, as a click would.
-        let pressed = number_key(ui.ctx())
+        let usable = items.map(|(key, ..)| !locked && (key != "cameras" || cameras));
+        // Keys 1 to 9 (when on) and Ctrl+Tab pick the shown tabs in order,
+        // as a click would.
+        let number = self
+            .settings
+            .number_keys_enabled()
+            .then(|| number_key(ui.ctx()))
+            .flatten();
+        let stepped = self.tab_step.take().and_then(|forward| {
+            let selected = items.iter().position(|item| item.3)?;
+            step_tab(&usable, selected, forward)
+        });
+        let pressed = number
+            .or(stepped)
             .and_then(|n| items.get(n))
             .map(|(key, ..)| *key);
         let (button, gap, mut x) = if tabs {
@@ -781,10 +847,10 @@ impl FlighthookApp {
         } else {
             bar.bottom() - 1.5
         };
-        for (key, label, icon, selected) in items {
+        for (i, (key, label, icon, selected)) in items.into_iter().enumerate() {
             let rect = Rect::from_min_size(pos2(x, top), button);
             x += button.x + gap;
-            let usable = !locked && (key != "cameras" || cameras);
+            let usable = usable[i];
             let response = hit(ui, rect, &format!("nav:{key}"), usable);
             background(ui, rect, &response, selected);
             button_icon(ui, rect, &response, selected, false, icon);

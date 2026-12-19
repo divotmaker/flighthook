@@ -216,6 +216,11 @@ pub struct FlighthookConfig {
     /// its default (`by_set`).
     #[serde(default, skip_serializing_if = "ShotGrouping::is_default")]
     pub shot_grouping: ShotGrouping,
+    /// The number keys 1 to 9 pick the header's tabs. Defaults to true;
+    /// omitted from the file and the API while on. Ctrl+Tab in the desktop
+    /// app does not depend on it.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub number_keys: bool,
     /// Simulated flight and roll (beta). Omitted from the file and the API
     /// while it is at its defaults.
     #[serde(default, skip_serializing_if = "SimulationSection::is_default")]
