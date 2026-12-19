@@ -1,4 +1,5 @@
-//! The Cameras section's camera card fields: camera picker, mode, position, timing, latency and rotation.
+//! The Cameras section's camera card fields: camera picker, mode, position, timing, latency, rotation and
+//! replay speed.
 
 use super::*;
 
@@ -43,8 +44,9 @@ pub(super) fn camera_timing_field(ui: &mut egui::Ui, dev: &mut DeviceFormEntry, 
 }
 
 /// A camera card's fields: Camera, then Rotation (in sight without
-/// scrolling, for a quick setup), Position, Video mode, Latency, Yaw and
-/// Pitch. Returns whether the camera list was asked to refresh.
+/// scrolling, for a quick setup), Position, Video mode, Latency, Yaw,
+/// Pitch and Replay speed. Returns whether the camera list was asked to
+/// refresh.
 pub(super) fn camera_fields(
     ui: &mut egui::Ui,
     dev: &mut DeviceFormEntry,
@@ -264,6 +266,59 @@ pub(super) fn camera_fields(
                 "Positive: the camera points to the right of the target line for a right-hander",
             );
         }
+    }
+
+    // `Default` (no speed of its own, follows the replay speed in use),
+    // then the speeds.
+    let speeds: Vec<Option<ReplaySpeed>> = std::iter::once(None)
+        .chain(ReplaySpeed::ALL.map(Some))
+        .collect();
+    let labels: Vec<&str> = speeds
+        .iter()
+        .map(|s| s.map_or("Default", ReplaySpeed::label))
+        .collect();
+    let mut speed_pills = |ui: &mut egui::Ui| {
+        let selected = speeds
+            .iter()
+            .position(|s| *s == dev.cam.replay_speed)
+            .unwrap_or(0);
+        let toggle = theme::segmented_pills(ui, &labels, selected, None, theme::PILL_FONT);
+        devices::mark(
+            ui,
+            || format!("camera_replay_speed:{own}"),
+            &toggle.response,
+        );
+        let (clicked, pills) = toggle.inner;
+        for (speed, pill) in speeds.iter().zip(&pills) {
+            devices::mark(
+                ui,
+                || match speed {
+                    Some(s) => format!("camera_replay_speed:{own}:{s:?}"),
+                    None => format!("camera_replay_speed:{own}:Default"),
+                },
+                pill,
+            );
+        }
+        if let Some(speed) = clicked.map(|i| speeds[i])
+            && speed != dev.cam.replay_speed
+        {
+            dev.cam.replay_speed = speed;
+            dev.dirty = true;
+        }
+    };
+    // Beside the label when they fit, else on the line under it.
+    let beside = label_width(ui)
+        + ui.spacing().item_spacing.x
+        + theme::segmented_width(ui, &labels, theme::PILL_FONT)
+        <= ui.available_width();
+    ui.horizontal(|ui| {
+        field_label(ui, "Replay speed:");
+        if beside {
+            speed_pills(ui);
+        }
+    });
+    if !beside {
+        ui.horizontal(|ui| speed_pills(ui));
     }
     refresh
 }

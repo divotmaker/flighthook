@@ -359,6 +359,26 @@ pub(crate) fn segmented_pills(
         })
 }
 
+/// The width a [`segmented_pills`] control of `options` at `font_size`
+/// takes.
+pub(crate) fn segmented_width(ui: &egui::Ui, options: &[&str], font_size: f32) -> f32 {
+    let pad = 28.0 * (font_size / PILL_FONT);
+    let pills: f32 = options
+        .iter()
+        .map(|label| {
+            let galley = ui.painter().layout_no_wrap(
+                (*label).to_string(),
+                FontId::proportional(font_size),
+                Color32::PLACEHOLDER,
+            );
+            galley.size().x + pad
+        })
+        .sum();
+    #[allow(clippy::cast_precision_loss)] // a handful of options
+    let gaps = 2.0 * options.len().saturating_sub(1) as f32;
+    pills + gaps + 2.0 * 3.0
+}
+
 /// A single on/off pill in a [`segmented`] track, so it stands as tall as
 /// one: `text` after a `dot` of that color, accent filled while `on`.
 /// The inner response is the pill's; the outer one covers the track.

@@ -4335,6 +4335,80 @@ fn a_speed_picked_in_a_replay_is_the_next_replays_and_is_not_saved() {
     );
 }
 
+/// A Cards view camera card loops at its camera's saved `replay_speed`; a
+/// camera without one follows the session speed, also after a pick in a
+/// player. The players ignore the cameras' speeds.
+#[test]
+fn a_card_clip_plays_at_its_cameras_speed_else_the_session_speed() {
+    use flighthook::{CameraSection, ReplaySpeed};
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let window = egui::vec2(1600.0, 900.0);
+    let mut app = with_cameras(cards_app());
+    let mut saved = app.settings.to_request();
+    saved.replay.speed = ReplaySpeed::Quarter;
+    for (index, speed) in [("0", Some(ReplaySpeed::Eighth)), ("1", None)] {
+        saved.camera.insert(
+            index.into(),
+            CameraSection {
+                camera: CameraSection::TEST_PATTERN.into(),
+                replay_speed: speed,
+                ..Default::default()
+            },
+        );
+    }
+    app.settings.load_from(&saved);
+    let last = app.shots.len() - 1;
+    app.shots[last].video = vec![clip("camera.0"), clip("camera.1")];
+    app.shots_rev += 1;
+    let settle = |app: &mut FlighthookApp| {
+        for _ in 0..3 {
+            shots_frame(&ctx, app, window);
+        }
+        for camera in ["camera.0", "camera.1"] {
+            let seq = app.card_clips[camera].seq();
+            send_sidecars(app, seq, &[camera]);
+        }
+        app.apply_pending();
+        shots_frame(&ctx, app, window);
+    };
+    let cards = |app: &FlighthookApp| {
+        ["camera.0", "camera.1"].map(|c| {
+            let card = &app.card_clips[c];
+            assert!(card.loop_span().is_some(), "{c} looping");
+            card.speed()
+        })
+    };
+    settle(&mut app);
+    assert_eq!(cards(&app), [ReplaySpeed::Eighth, ReplaySpeed::Quarter]);
+
+    // The modal opens at the session speed, not camera.0's.
+    let speed = |view: &Option<crate::panels::replay::ReplayView>| {
+        view.as_ref().unwrap().playback.as_ref().unwrap().speed
+    };
+    marked_frame(&ctx, &mut app, Vec::new());
+    let marks = marked_frame(&ctx, &mut app, Vec::new()).0;
+    click_marked(&ctx, &mut app, &marks, "replay");
+    let seq = app.replay_seq;
+    send_sidecars(&mut app, seq, &["camera.0", "camera.1"]);
+    marked_frame(&ctx, &mut app, Vec::new());
+    let marks = marked_frame(&ctx, &mut app, Vec::new()).0;
+    assert_eq!(speed(&app.replay), ReplaySpeed::Quarter);
+    // A pick in the player: camera.1's card follows it, camera.0's keeps
+    // its own.
+    let marks = click_marked(&ctx, &mut app, &marks, "replay:speed:Half");
+    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Half);
+    let _ = click_marked(&ctx, &mut app, &marks, "replay:close");
+    assert!(app.replay.is_none());
+    settle(&mut app);
+    assert_eq!(cards(&app), [ReplaySpeed::Eighth, ReplaySpeed::Half]);
+    // The inline player opens at the session speed too.
+    app.sync_shot_player(&ctx, last);
+    let seq = app.shot_player.as_ref().unwrap().seq();
+    send_sidecars(&mut app, seq, &["camera.0", "camera.1"]);
+    assert_eq!(speed(&app.shot_player), ReplaySpeed::Half);
+}
+
 /// `app` with connected cameras `camera.0` "Face-on" and `camera.1`
 /// "Down the line".
 fn with_cameras(mut app: FlighthookApp) -> FlighthookApp {

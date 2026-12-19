@@ -163,9 +163,11 @@ fn camera_sections_round_trip_with_snake_case_positions() {
             rotation_deg: 90,
             yaw_deg: Some(4.0),
             pitch_deg: None,
+            replay_speed: Some(ReplaySpeed::Quarter),
         };
         let v = serde_json::to_value(&section).expect("ser");
         assert_eq!(v["position"], key);
+        assert_eq!(v["replay_speed"], "quarter");
         let back: CameraSection = serde_json::from_value(v).expect("de");
         assert_eq!(back, section);
     }
@@ -179,6 +181,9 @@ fn a_camera_section_needs_only_its_camera() {
     assert_eq!(s.mode, CameraSection::AUTO_MODE);
     assert_eq!(s.camera_name, None);
     assert_eq!(s.camera, CameraSection::TEST_PATTERN);
+    assert_eq!(s.replay_speed, None);
+    let v = serde_json::to_value(&s).expect("ser");
+    assert!(v.get("replay_speed").is_none(), "{v}");
 }
 
 #[test]

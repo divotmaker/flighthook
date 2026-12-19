@@ -3678,8 +3678,12 @@ displayed).
   selectable), in this order: Camera, Rotation (`0° | 90° | 180° | 270°`
   pills, marks `camera_rotation:<id>` and `camera_rotation:<id>:<deg>`;
   right under the camera, so it shows without scrolling), Position, Video mode, Latency, Yaw (`camera_yaw:<id>`, with the
-  sign in words under it) and Pitch (`camera_pitch:<id>`), the angles' range
-  under them while out of range. The body scrolls to Yaw and Pitch. Save needs a camera, a mode
+  sign in words under it), Pitch (`camera_pitch:<id>`), the angles' range
+  under them while out of range, and Replay speed (`[camera.N]
+  replay_speed`, `Option<ReplaySpeed>`: a `Default | 1× | ½ | ¼ | ⅛` pill row
+  beside its label when it fits (`theme::segmented_width`), else on the line under it, marks `camera_replay_speed:<id>` and
+  `camera_replay_speed:<id>:<Default|Full|Half|Quarter|Eighth>`; `Default` is
+  `None`). The body scrolls to Yaw, Pitch and Replay speed. Save needs a camera, a mode
   and every value in range. They are left out of the
   Open Connect clients' routing dropdowns. While the camera is
   connected and its page is on screen (not scrolled away, not another page,
@@ -4218,7 +4222,10 @@ there under the title, else they spread evenly down the card.
 A **camera card** (beta, `ui/src/panels/replay.rs` `CardClip`) shows the
 camera's name (its `[camera.N]` `name`) in capitals in its top-left (the face impact readout's
 font and size) and, under it, the shown shot's clip from that camera:
-playing at 1×, looping from the replay's start point (`[replay]
+playing at `SettingsForm::card_replay_speed`: the camera's saved
+`replay_speed`, else the session speed `SettingsForm::replay_speed`, set on
+the card every screen update (`CardClip::set_speed`), so a change reaches a
+clip already looping; the replay players use only the session speed. It loops from the replay's start point (`[replay]
 start_before_impact_s` before the impact, `replay::start_point`) to the end
 of the last frame, starting once the frame at the start point is in. Each
 frame is cut to the card body's aspect about its center (no letterbox) and
@@ -4246,7 +4253,7 @@ what it holds (a new size also the picture on screen). The card row holds
 clips only while it is on screen: the Table view, the view None, another tab
 and the replay view of the shown shot drop every card's clip, and the cards
 fetch and decode again when the row returns. While it plays a card asks for
-a repaint when its next kept frame is due (`request_repaint_after`), never sooner
+a repaint when its next kept frame is due at its speed (`request_repaint_after`), never sooner
 than 1/60 s, so a faster camera skips frames to keep its time; it asks none
 while the replay view is open. A click cycles the card; the shot header's
 Replay chip opens the replay. With `[replay] shot_cards` false in the saved

@@ -2914,6 +2914,95 @@ fn rotation_yaw_and_pitch_are_on_a_camera_card_save_and_are_validated() {
 }
 
 #[test]
+fn a_camera_cards_replay_speed_saves_with_the_card_and_is_absent_at_default() {
+    use flighthook::ReplaySpeed;
+    let screen = Screen::new();
+    let id = "camera.0";
+    let mut app = app_with_camera();
+    let marks = screen.frame(&mut app, Vec::new());
+    let (card, _) = marks["card:camera.0"];
+    let section = |app: &FlighthookApp| {
+        serde_json::to_value(&app.settings.build_actor_request(id).camera["0"]).unwrap()
+    };
+    assert_eq!(device(&mut app, id).cam.replay_speed, None);
+    assert!(section(&app).get("replay_speed").is_none());
+    // The row is at the bottom of the body: Default, then the speeds.
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -1000.0),
+        modifiers: Modifiers::NONE,
+    };
+    screen.frame(&mut app, vec![Event::PointerMoved(card.center()), wheel]);
+    let marks = screen.frame(&mut app, Vec::new());
+    let pills: Vec<egui::Rect> = ["Default", "Full", "Half", "Quarter", "Eighth"]
+        .iter()
+        .map(|s| marks[&format!("camera_replay_speed:{id}:{s}")].0)
+        .collect();
+    assert!(pills.windows(2).all(|w| w[0].right() <= w[1].left()));
+    // On this narrow card they are under the label, at the body's left.
+    let (body, ..) = screen.bodies()[id];
+    let (camera, _) = marks[&format!("camera_pick:{id}")];
+    assert!(body.left() <= pills[0].left() && pills[0].right() < camera.left());
+    assert!(pills[4].right() <= body.right());
+    let marks = screen.click_mark(
+        &mut app,
+        &marks,
+        &format!("camera_replay_speed:{id}:Eighth"),
+    );
+    assert_eq!(
+        device(&mut app, id).cam.replay_speed,
+        Some(ReplaySpeed::Eighth)
+    );
+    assert!(enabled(&marks, &format!("save:{id}")));
+    assert_eq!(section(&app)["replay_speed"], "eighth");
+    // A click marks the card dirty, which moves the body: fresh marks.
+    screen.frame(&mut app, Vec::new());
+    let marks = screen.frame(&mut app, Vec::new());
+    screen.click_mark(
+        &mut app,
+        &marks,
+        &format!("camera_replay_speed:{id}:Default"),
+    );
+    assert_eq!(device(&mut app, id).cam.replay_speed, None);
+    assert!(section(&app).get("replay_speed").is_none());
+    let marks = screen.frame(&mut app, Vec::new());
+    screen.click_mark(&mut app, &marks, &format!("camera_replay_speed:{id}:Full"));
+    assert_eq!(section(&app)["replay_speed"], "full");
+
+    // A saved speed loads back, and is the camera's card speed; another
+    // camera's is the session speed.
+    let mut config = FlighthookConfig::default();
+    config.replay.speed = ReplaySpeed::Half;
+    config.camera.insert(
+        "0".into(),
+        flighthook::CameraSection {
+            camera: flighthook::CameraSection::TEST_PATTERN.into(),
+            replay_speed: Some(ReplaySpeed::Quarter),
+            ..Default::default()
+        },
+    );
+    let mut app = FlighthookApp::with_pending(net::new_pending());
+    app.settings.load_from(&config);
+    assert_eq!(
+        device(&mut app, id).cam.replay_speed,
+        Some(ReplaySpeed::Quarter)
+    );
+    assert_eq!(app.settings.card_replay_speed(id), ReplaySpeed::Quarter);
+    assert_eq!(
+        app.settings.card_replay_speed("camera.9"),
+        ReplaySpeed::Half
+    );
+
+    // On a page wide enough, beside the label, at the fields' left.
+    let screen = Screen::one_section(1600.0, 1700.0);
+    app.select_item(SettingsSection::Cameras, SettingsItem::Card(id.into()));
+    let marks = settled(&screen, &mut app);
+    let (camera, _) = marks[&format!("camera_pick:{id}")];
+    let (track, _) = marks[&format!("camera_replay_speed:{id}")];
+    assert_eq!(track.left(), camera.left());
+}
+
+#[test]
 fn an_added_camera_needs_a_camera_from_the_list() {
     let screen = Screen::new();
     let mut app = app();

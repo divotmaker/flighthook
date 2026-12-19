@@ -940,6 +940,36 @@ fn a_camera_card_loops_from_the_start_point_with_frames_cut_to_fill_it() {
 }
 
 #[test]
+fn a_camera_card_plays_at_its_speed_and_a_change_reaches_its_loop() {
+    let ctx = egui::Context::default();
+    let (t, file) = jpeg_clip(40);
+    let mut card = loaded_card(1, "camera.0", &t, &file);
+    // Set before the sidecar or after: the same speed.
+    card.set_speed(ReplaySpeed::Quarter);
+    assert_eq!(card.speed(), ReplaySpeed::Quarter);
+    let mut fresh = CardClip::new(2, "s1", "camera.0", 0.1);
+    fresh.set_speed(ReplaySpeed::Eighth);
+    let view = ReplayView::new(2, &shot(&["camera.0"]), str::to_owned, false, 0.0);
+    fresh.reply(sidecar(&view, "camera.0", &t));
+    assert_eq!(fresh.playback.as_ref().unwrap().speed, ReplaySpeed::Eighth);
+    // The clock starts with the start frame, then runs at a quarter: 0.5 s
+    // plays 125 ms, and the next frame, 5 ms of clip on, is due in 20 ms.
+    assert!(card.decode_next(&ctx));
+    card.frame_texture();
+    assert!(card.running);
+    let start = card.playback.as_ref().unwrap().start;
+    card.tick(5.0);
+    card.tick(5.5);
+    assert_eq!(card.playback.as_ref().unwrap().playhead, start + 125 * MS);
+    let due = card.next_due().expect("playing");
+    assert!((due - 0.02).abs() < 1e-9, "{due}");
+    // A change while it loops: the next update plays at the new speed.
+    card.set_speed(ReplaySpeed::Full);
+    card.tick(5.625);
+    assert_eq!(card.playback.as_ref().unwrap().playhead, start + 250 * MS);
+}
+
+#[test]
 fn a_camera_cards_decoded_frames_are_bounded() {
     let (t, _) = jpeg_clip(40);
     let mut card = CardClip::new(1, "s1", "camera.0", 0.1);

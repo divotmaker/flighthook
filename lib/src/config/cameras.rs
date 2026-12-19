@@ -599,6 +599,10 @@ pub struct CameraSection {
     /// to [`MAX_CAMERA_ANGLE_DEG`]. Absent is 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_deg: Option<f64>,
+    /// The speed the Cards view's camera card loops this camera's clip at.
+    /// Absent follows the replay speed in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_speed: Option<ReplaySpeed>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -630,6 +634,7 @@ impl Default for CameraSection {
             rotation_deg: 0,
             yaw_deg: None,
             pitch_deg: None,
+            replay_speed: None,
         }
     }
 }

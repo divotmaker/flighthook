@@ -423,7 +423,9 @@ stats card is on the left and face impact on the right; click a card to show
 something else on it.
 
 A **camera card** (beta) loops the shown shot's clip from that camera,
-cropped to fill the card, from shortly before impact to the clip end.
+cropped to fill the card, from shortly before impact to the clip end, at
+the camera's own **Replay speed** if it has one, else at the speed replays
+open at.
 **Show video on shot cards** on the Replay card under Settings, Cameras turns the
 camera cards on or off (on by default).
 

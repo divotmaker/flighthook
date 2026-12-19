@@ -209,6 +209,9 @@ pub(crate) struct CameraFields {
     pub(crate) yaw: String,
     /// Degrees the camera tilts down, as typed. Blank means 0.
     pub(crate) pitch: String,
+    /// The speed the Cards view's camera card loops the camera's clip at;
+    /// `None` follows the replay speed in use.
+    pub(crate) replay_speed: Option<ReplaySpeed>,
 }
 
 impl Default for CameraFields {
@@ -222,6 +225,7 @@ impl Default for CameraFields {
             rotation: 0,
             yaw: String::new(),
             pitch: String::new(),
+            replay_speed: None,
         }
     }
 }
@@ -655,6 +659,7 @@ impl DeviceFormEntry {
                 rotation: s.rotation_deg,
                 yaw: impact_lead_text(s.yaw_deg),
                 pitch: impact_lead_text(s.pitch_deg),
+                replay_speed: s.replay_speed,
             }),
             ..Self::blank(id, "camera")
         }

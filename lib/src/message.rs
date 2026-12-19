@@ -211,6 +211,7 @@ mod tests {
                 rotation_deg: 0,
                 yaw_deg: None,
                 pitch_deg: None,
+                replay_speed: None,
             },
         };
         let json = serde_json::to_string(&action).expect("ser");

@@ -275,16 +275,34 @@ fn replay_speed_defaults_to_full_and_is_written_only_when_changed() {
     }
 }
 
-/// A camera table carrying a `replay_speed` key loads, ignoring it, and is
-/// written back without it.
+/// A camera's `replay_speed` is absent by default and left out of the
+/// file; a set one, full speed included, round trips under its
+/// `[camera.N]` table and leaves `[replay] speed` alone.
 #[test]
-fn a_camera_replay_speed_key_is_ignored() {
-    let src = "[camera.0]\nname = \"Cam\"\ncamera = \"test-pattern\"\nreplay_speed = \"eighth\"\n";
+fn a_camera_replay_speed_is_absent_by_default_and_round_trips() {
+    let src = "[camera.0]\nname = \"Cam\"\ncamera = \"test-pattern\"\n";
     let c: FlighthookConfig = toml::from_str(src).expect("parses");
-    assert!(c.camera.contains_key("0"));
-    assert_eq!(c.replay.speed, flighthook::ReplaySpeed::Full);
+    assert_eq!(c.camera["0"].replay_speed, None);
     let out = toml::to_string_pretty(&c).expect("ser");
     assert!(!out.contains("replay_speed"), "{out}");
+
+    for (speed, key) in [
+        (flighthook::ReplaySpeed::Full, "full"),
+        (flighthook::ReplaySpeed::Eighth, "eighth"),
+    ] {
+        let file = format!("{src}replay_speed = \"{key}\"\n");
+        let c: FlighthookConfig = toml::from_str(&file).expect("parses");
+        assert_eq!(c.camera["0"].replay_speed, Some(speed));
+        assert_eq!(c.replay.speed, flighthook::ReplaySpeed::Full);
+        let out = toml::to_string_pretty(&c).expect("ser");
+        let table = out.find("[camera.0]").expect("camera table");
+        let line = out
+            .find(&format!("\nreplay_speed = \"{key}\"\n"))
+            .expect("replay_speed");
+        assert!(table < line, "{out}");
+        let back: FlighthookConfig = toml::from_str(&out).expect("parses");
+        assert_eq!(back, c);
+    }
 }
 
 #[test]

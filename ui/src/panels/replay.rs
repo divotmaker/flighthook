@@ -1514,15 +1514,17 @@ fn camera_column(
 /// decodes each kept frame once.
 pub(crate) const CARD_TEXTURE_BYTES: usize = 48 << 20;
 
-/// A camera card's clip of the shown shot: played at 1×, looping from the
-/// start point to the clip end, each frame cut to the card's aspect and
-/// scaled to its pixel size.
+/// A camera card's clip of the shown shot: played at its speed
+/// ([`CardClip::set_speed`]), looping from the start point to the clip end,
+/// each frame cut to the card's aspect and scaled to its pixel size.
 pub(crate) struct CardClip {
     /// The number its replies carry.
     seq: u64,
     shot_id: String,
     clip: Clip,
     start_before_impact_s: f64,
+    /// The speed it plays at.
+    speed: ReplaySpeed,
     playback: Option<Playback>,
     /// The clock runs: the frame at the start point is on screen (or could
     /// not be fetched).
@@ -1550,6 +1552,7 @@ impl CardClip {
             shot_id: shot_id.to_owned(),
             clip: Clip::new(camera),
             start_before_impact_s,
+            speed: ReplaySpeed::Full,
             playback: None,
             running: false,
             last_time: None,
@@ -1564,6 +1567,20 @@ impl CardClip {
     /// The number its replies carry.
     pub(crate) fn seq(&self) -> u64 {
         self.seq
+    }
+
+    /// Play at `speed` from now on, also while it loops.
+    pub(crate) fn set_speed(&mut self, speed: ReplaySpeed) {
+        self.speed = speed;
+        if let Some(p) = &mut self.playback {
+            p.speed = speed;
+        }
+    }
+
+    /// The speed it plays at.
+    #[cfg(test)]
+    pub(crate) fn speed(&self) -> ReplaySpeed {
+        self.playback.as_ref().map_or(self.speed, |p| p.speed)
     }
 
     /// Whether it plays shot `shot_id`'s clip.
@@ -1643,6 +1660,7 @@ impl CardClip {
                     );
                     let mut playback = Playback::paused_at(start);
                     playback.playing = true;
+                    playback.speed = self.speed;
                     self.playback = Some(playback);
                     self.textures = Lru::new(self.capacity());
                 }
@@ -1775,9 +1793,9 @@ impl CardClip {
         self.shown.as_ref().map(|(_, tex)| tex.clone())
     }
 
-    /// Seconds until the next kept frame is due (the start point's again
-    /// at the end of the loop), while the clock runs; never under
-    /// [`CARD_REPAINT_MIN_S`].
+    /// Seconds until the next kept frame is due at its speed (the start
+    /// point's again at the end of the loop), while the clock runs; never
+    /// under [`CARD_REPAINT_MIN_S`].
     fn next_due(&self) -> Option<f64> {
         let (p, track) = (self.playback.as_ref()?, self.clip.track.as_ref()?);
         let (start, end) = self.loop_span()?;
@@ -1792,7 +1810,7 @@ impl CardClip {
         }
         .max(p.playhead);
         #[allow(clippy::cast_precision_loss)]
-        let due = next.saturating_sub(p.playhead) as f64 / 1e9;
+        let due = next.saturating_sub(p.playhead) as f64 / 1e9 / p.speed.factor();
         Some(due.max(CARD_REPAINT_MIN_S))
     }
 }
@@ -1900,7 +1918,9 @@ impl FlighthookApp {
             .unwrap_or_else(|| camera.to_owned());
         let modal = self.replay.is_some();
         let rotation = self.camera_rotation(camera);
+        let speed = self.settings.card_replay_speed(camera);
         let tex = self.card_clips.get_mut(camera).and_then(|card| {
+            card.set_speed(speed);
             // Frames are cut to the turned card's shape, then turned.
             let size = crate::pose::turned_size(card_body(rect).size(), rotation);
             card.resize(card_pixels([size.x, size.y], ctx.pixels_per_point()));
