@@ -483,7 +483,10 @@ cameras side by side and a scrubber that
 marks the impact (gold) and where playback starts (green, 2 s before the
 impact by default). It loops until you turn **Loop** off; pause, step frame
 by frame, slow it to ½, ¼ or ⅛, or download a camera's clip as an AVI with
-the download icon next to its name. Each camera's **Replay speed** setting is the speed its replays open at.
+the download icon next to its name. Replays open at the Replay card's
+**Replay speed** (1× by default). A speed picked in a replay is the speed
+later replays open at, until the app or browser page is opened again; it is
+not saved.
 
 - FlightScope monitors report a shot at impact. For the others the impact is
   estimated a fixed time before their report (beta); each monitor

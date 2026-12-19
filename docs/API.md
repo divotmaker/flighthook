@@ -2050,8 +2050,6 @@ Full persisted config (mirrors `config.toml`).
   tilt down from level. Omitted when unset (0). A save with a value outside
   that range or not finite is rejected with `400`; one in the config file is
   not used. Changes apply at once without reopening the camera
-- `camera` sections take an optional `replay_speed`: `"full"`, `"half"`, `"quarter"` or `"eighth"`, the speed a
-  replay of the camera's clip opens at in the UI. Omitted at `"full"`
 - `dot_bottom_to_face_center_mm` on Square sections overrides allsquare's built-in
   per-club face impact calibration (distance from the bottom edge of the
   sticker's dot down to face center, in mm). Keyed the same way `club` is. Omitted when no
@@ -2127,7 +2125,9 @@ Full persisted config (mirrors `config.toml`).
   (default `2.0`, 0 to 10 seconds: where a replay opens and restarts, that
   long before the estimated impact), `shot_cards` (default `true`; `false`:
   the UI's Cards view shows no camera cards, clips are still recorded; written
-  only when `false`), and an optional
+  only when `false`), `speed` (`"full"`, `"half"`, `"quarter"` or `"eighth"`,
+  default `"full"`: the speed replays open at when the UI starts; written
+  only when not `"full"`), and an optional
   `clip_dir` (the folder clips go to; see `clip_dir` in
   [`GET /api/status`](#get-apistatus)). Omitted while at its defaults. The
   rolls apply from the next shot without restarting any camera, the start

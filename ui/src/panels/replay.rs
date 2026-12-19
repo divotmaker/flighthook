@@ -331,7 +331,7 @@ pub(crate) struct ReplayView {
     cameras: Vec<Camera>,
     /// Seconds before the estimated impact where the playhead starts.
     start_before_impact_s: f64,
-    /// The speed it opens at: its first camera's replay speed.
+    /// The speed it opens at.
     speed: ReplaySpeed,
     pub(crate) playback: Option<Playback>,
     autoplay: Autoplay,
@@ -409,12 +409,10 @@ impl ReplayView {
         }
     }
 
-    /// Open at `speed` of its first camera (by actor id), the camera it
-    /// plays first. The speed on screen is the player's own once it opened.
-    pub(crate) fn set_speed(&mut self, speed: impl Fn(&str) -> ReplaySpeed) {
-        if let Some(cam) = self.cameras.first() {
-            self.speed = speed(&cam.video.camera);
-        }
+    /// Open at `speed`. Once it opened, the speed on screen is the
+    /// player's own.
+    pub(crate) fn set_speed(&mut self, speed: ReplaySpeed) {
+        self.speed = speed;
     }
 
     /// Forget camera `camera`'s keypoints and swing analysis: its clip is
@@ -1089,9 +1087,13 @@ impl ReplayView {
                     .iter()
                     .position(|s| *s == p.speed)
                     .unwrap_or(0);
-                let speed = theme::segmented(ui, &labels, selected, None);
+                let speed = theme::segmented_pills(ui, &labels, selected, None, theme::PILL_FONT);
                 devices::mark(ui, || format!("{prefix}:speed"), &speed.response);
-                if let Some(i) = speed.inner {
+                let (clicked, pills) = speed.inner;
+                for (s, pill) in ReplaySpeed::ALL.iter().zip(&pills) {
+                    devices::mark(ui, || format!("{prefix}:speed:{s:?}"), pill);
+                }
+                if let Some(i) = clicked {
                     action = Some(ReplayAction::Speed(ReplaySpeed::ALL[i]));
                 }
                 if portrait {
@@ -1127,10 +1129,16 @@ impl ReplayView {
         action
     }
 
-    /// Carry out `action` against this update's `timeline`.
-    fn act(&mut self, action: Option<ReplayAction>, timeline: &Timeline) {
-        if let (Some(action), Some(span)) = (action, timeline.span) {
-            self.apply(action, span, &timeline.tracks);
+    /// Carry out `action` against this update's `timeline`. Returns the
+    /// speed it picked, if it picked one.
+    fn act(&mut self, action: Option<ReplayAction>, timeline: &Timeline) -> Option<ReplaySpeed> {
+        let (Some(action), Some(span)) = (action, timeline.span) else {
+            return None;
+        };
+        self.apply(action, span, &timeline.tracks);
+        match action {
+            ReplayAction::Speed(speed) if self.playback.is_some() => Some(speed),
+            _ => None,
         }
     }
 }
@@ -1188,6 +1196,7 @@ impl FlighthookApp {
         let small = ctx.content_rect().width() < SMALL_SCREEN;
         let start = self.settings.replay.start_before_impact_s();
         let mut view = ReplayView::new(self.replay_seq, shot, name, small, start);
+        view.set_speed(self.settings.replay_speed());
         // A shot without its own hand takes the game's, as elsewhere.
         if shot.handed.is_none()
             && let Some(hand) = self.handed
@@ -1221,7 +1230,7 @@ impl FlighthookApp {
             return;
         };
         view.set_rotations(|v| settings.saved_rotation(&v.camera).unwrap_or(v.rotation));
-        view.set_speed(|camera| settings.saved_replay_speed(camera).unwrap_or_default());
+        view.set_speed(settings.replay_speed());
         let timeline = view.prepare(ctx, &self.pending, true, mode);
 
         // As wide as the screen allows, unless the pictures would be taller
@@ -1267,7 +1276,9 @@ impl FlighthookApp {
                 }
             });
         let close = modal.should_close() || matches!(action, Some(ReplayAction::Close));
-        view.act(action, &timeline);
+        if let Some(speed) = view.act(action, &timeline) {
+            self.settings.pick_replay_speed(speed);
+        }
         if close {
             self.replay = None;
         }
@@ -1324,7 +1335,7 @@ impl FlighthookApp {
         let grades_key = settings.grades_key(golfer);
         let view = self.shot_player.as_mut()?;
         view.set_rotations(|v| settings.saved_rotation(&v.camera).unwrap_or(v.rotation));
-        view.set_speed(|camera| settings.saved_replay_speed(camera).unwrap_or_default());
+        view.set_speed(settings.replay_speed());
         view.set_grades_key(&grades_key);
         let timeline = view.prepare(&ctx, &self.pending, active, mode);
         // The playhead the pictures below are drawn at.
@@ -1358,7 +1369,7 @@ impl FlighthookApp {
                 action = view.controls(ui, "player", &timeline, portrait);
             });
         });
-        view.act(action, &timeline);
+        let picked = view.act(action, &timeline);
         let columns = view
             .cameras
             .iter()
@@ -1375,6 +1386,9 @@ impl FlighthookApp {
                     .and_then(|(track, t)| track.shown_t_ns(t)),
             })
             .collect();
+        if let Some(speed) = picked {
+            self.settings.pick_replay_speed(speed);
+        }
         Some(PlayerLayout { pad, gap, columns })
     }
 }

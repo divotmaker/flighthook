@@ -31,6 +31,10 @@ pub struct ReplaySection {
     /// recorded and replayed. Defaults to true.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub shot_cards: bool,
+    /// The speed replays open at when the app starts. Defaults to full
+    /// speed.
+    #[serde(default, skip_serializing_if = "ReplaySpeed::is_full")]
+    pub speed: ReplaySpeed,
 }
 
 /// A replay's playback speed.
@@ -103,6 +107,7 @@ impl Default for ReplaySection {
             start_before_impact_s: Self::DEFAULT_START_BEFORE_IMPACT_S,
             clip_dir: None,
             shot_cards: true,
+            speed: ReplaySpeed::Full,
         }
     }
 }
@@ -594,10 +599,6 @@ pub struct CameraSection {
     /// to [`MAX_CAMERA_ANGLE_DEG`]. Absent is 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_deg: Option<f64>,
-    /// The speed a replay of this camera's clip opens at. Defaults to full
-    /// speed.
-    #[serde(default, skip_serializing_if = "ReplaySpeed::is_full")]
-    pub replay_speed: ReplaySpeed,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
@@ -629,7 +630,6 @@ impl Default for CameraSection {
             rotation_deg: 0,
             yaw_deg: None,
             pitch_deg: None,
-            replay_speed: ReplaySpeed::Full,
         }
     }
 }

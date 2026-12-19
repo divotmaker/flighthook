@@ -143,6 +143,7 @@ pub(crate) struct ReplayForm {
     pub(crate) post_roll_s: String,
     pub(crate) start_before_impact_s: String,
     pub(crate) shot_cards: bool,
+    pub(crate) speed: ReplaySpeed,
     pub(super) loaded: ReplaySection,
 }
 
@@ -160,6 +161,7 @@ impl ReplayForm {
             post_roll_s: format_distance_value(s.post_roll_s),
             start_before_impact_s: format_distance_value(s.start_before_impact_s),
             shot_cards: s.shot_cards,
+            speed: s.speed,
             loaded: s.clone(),
         }
     }
@@ -201,6 +203,7 @@ impl ReplayForm {
             )?,
             clip_dir: self.loaded.clip_dir.clone(),
             shot_cards: self.shot_cards,
+            speed: self.speed,
         };
         s.error().is_none().then_some(s)
     }

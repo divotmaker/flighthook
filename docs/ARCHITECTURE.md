@@ -117,7 +117,7 @@ address = "127.0.0.1:921"
 - `[camera.<idx>]` -- swing camera (beta): records a clip of every shot (see
   [Cameras and replay](#cameras-and-replay))
 - `[webserver.<idx>]` -- web server instance
-- `[replay]` -- global camera clip settings (beta: `keep_shots`, `pre_roll_s`, `post_roll_s`, `start_before_impact_s`, `clip_dir`, `shot_cards`), omitted at its defaults
+- `[replay]` -- global camera clip settings (beta: `keep_shots`, `pre_roll_s`, `post_roll_s`, `start_before_impact_s`, `clip_dir`, `shot_cards`, `speed`), omitted at its defaults
   like `[simulation]`
 - `[body_tracking]` -- body tracking on the cameras' pictures (alpha:
   `mode`, `model`, `min_score`, `smoothing`, `detect_every`,
@@ -327,7 +327,7 @@ pub struct FlighthookConfig {
     pub camera: HashMap<String, CameraSection>,
 }
 
-pub struct ReplaySection { pub keep_shots: u32, pub pre_roll_s: f64, pub post_roll_s: f64, pub start_before_impact_s: f64, pub clip_dir: Option<String>, pub shot_cards: bool }  // 20, 4.0, 1.5, 2.0, None, true (written only when false)
+pub struct ReplaySection { pub keep_shots: u32, pub pre_roll_s: f64, pub post_roll_s: f64, pub start_before_impact_s: f64, pub clip_dir: Option<String>, pub shot_cards: bool, pub speed: ReplaySpeed }  // 20, 4.0, 1.5, 2.0, None, true (written only when false), Full (written only when not Full)
 pub struct CameraSection { pub name: String, pub camera: String, pub camera_name: Option<String>, pub position: CameraPosition, pub mode: String }  // mode "auto" | "WxH@fps"
 pub enum CameraPosition { TargetLine, GolferFront, GolferBack, Overhead }  // default GolferFront
 pub struct SimulationSection { pub mode: SimMode, pub altitude: Distance, pub temperature_c: f64, pub surface: SimSurface, pub auto_chip: bool, pub actor_id: Option<String> }  // auto_chip defaults to false
@@ -3734,8 +3734,8 @@ displayed).
   while there is none). The card has its own Save (`scope=golfers`); a saved
   hand for the golfer up reaches the turn at once.
 - The Replay card (Cameras) holds `[replay]`: Keep clips, Pre-roll,
-  Post-roll and Start before impact in seconds, a **Show video on shot
-  cards** checkbox (`shot_cards`), and the clip folder,
+  Post-roll and Start before impact in seconds, **Replay speed** pills
+  (`speed`), a **Show video on shot cards** checkbox (`shot_cards`), and the clip folder,
   read-only (`/api/status` `clip_dir`). It saves and cancels with the Global and Simulation cards
   (`scope=global`), and its fields are checked like the server's
   (`ReplaySection::error`)
@@ -4002,7 +4002,9 @@ The chip opens the replay, an `egui::Modal` over the Shots tab
 side by side, each labeled with its card's name and position and followed
 by a download icon (Codicons `download`, hover "Download"; the `.avi`); a scrubber with the start point as a green tick
 and the estimated impact as a gold tick; play/pause; previous/next frame;
-speed 1× · ½ · ¼ · ⅛; a Loop toggle (on whenever a replay opens, UI state only). Close, Escape
+speed 1× · ½ · ¼ · ⅛ (it opens at `SettingsForm::replay_speed`: the saved `[replay] speed`, set again whenever
+the saved value changes, and the speed last picked in either player, held in memory, never saved); a Loop toggle (on
+whenever a replay opens, UI state only). Close, Escape
 or the backdrop closes it, and so do Clear history and a
 `ShotVideoRemoved` naming its shot. Each camera's track
 is its sidecar: frame `i` is at `start_ns + frames[i].t_ns` on the server's

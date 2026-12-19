@@ -205,6 +205,9 @@ pub(crate) struct SettingsForm {
     /// The server's config as of the last load or save: the base of every
     /// request and what Cancel goes back to.
     pub(super) original_config: Option<FlighthookConfig>,
+    /// The speed replays open at for the rest of the session
+    /// ([`Self::replay_speed`]).
+    pub(super) replay_speed: ReplaySpeed,
 }
 
 /// Least time between two settings requests while they have not loaded (s).
@@ -229,6 +232,7 @@ impl Default for SettingsForm {
             resync: false,
             fetched_at: None,
             original_config: None,
+            replay_speed: ReplaySpeed::Full,
         }
     }
 }
@@ -302,6 +306,9 @@ impl SettingsForm {
         actors.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
         self.actors = actors;
 
+        if self.original_config.as_ref().map(|c| c.replay.speed) != Some(s.replay.speed) {
+            self.replay_speed = s.replay.speed;
+        }
         self.original_config = Some(s.clone());
         self.loaded = true;
         self.resync = false;
@@ -476,13 +483,17 @@ impl SettingsForm {
         Some(flighthook::rotation_in_effect_deg(section.rotation_deg))
     }
 
-    /// The speed a replay of camera `actor`'s (e.g. `camera.0`) clip opens
-    /// at, as saved. `None` until the settings load, and for a camera that
-    /// is not configured.
-    pub(crate) fn saved_replay_speed(&self, actor: &str) -> Option<ReplaySpeed> {
-        let index = actor.strip_prefix("camera.")?;
-        let section = self.original_config.as_ref()?.camera.get(index)?;
-        Some(section.replay_speed)
+    /// The speed a replay opens at now: the saved `[replay] speed` until
+    /// a player picks another ([`Self::pick_replay_speed`]), and the saved
+    /// one again whenever that changes. Full speed until the settings load.
+    pub(crate) fn replay_speed(&self) -> ReplaySpeed {
+        self.replay_speed
+    }
+
+    /// A speed picked in a player: later replays open at it, until the
+    /// saved speed changes. It is not saved.
+    pub(crate) fn pick_replay_speed(&mut self, speed: ReplaySpeed) {
+        self.replay_speed = speed;
     }
 
     /// Whether the Devices tab is locked: something has unsaved edits, or a
@@ -1145,7 +1156,6 @@ pub(super) fn apply_actor_to_config(
                             rotation_deg: dev.cam.rotation,
                             yaw_deg: angle_value(&dev.cam.yaw).flatten(),
                             pitch_deg: angle_value(&dev.cam.pitch).flatten(),
-                            replay_speed: dev.cam.replay_speed,
                         },
                     );
                 }

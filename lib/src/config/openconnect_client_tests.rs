@@ -83,6 +83,7 @@ fn every_field() -> FlighthookConfig {
             start_before_impact_s: 1.5,
             clip_dir: Some("/srv/clips".into()),
             shot_cards: false,
+            speed: ReplaySpeed::Eighth,
         },
         body_tracking: BodyTrackingSection {
             mode: BodyTrackingMode::Live,
@@ -182,7 +183,6 @@ fn every_field() -> FlighthookConfig {
             rotation_deg: 270,
             yaw_deg: Some(-7.5),
             pitch_deg: Some(12.0),
-            replay_speed: ReplaySpeed::Eighth,
         }),
     }
 }

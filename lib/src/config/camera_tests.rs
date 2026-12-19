@@ -14,6 +14,7 @@ fn replay_defaults_are_omitted_and_read_back() {
     assert_eq!((r.keep_shots, r.pre_roll_s, r.post_roll_s), (20, 4.0, 1.5));
     assert_eq!(r.start_before_impact_s, 2.0);
     assert_eq!(r.clip_dir, None);
+    assert_eq!(r.speed, ReplaySpeed::Full);
     assert!(r.error().is_none());
     // A section with only some keys takes the defaults for the rest.
     let r: ReplaySection = serde_json::from_str(r#"{"keep_shots":5}"#).expect("de");
@@ -31,10 +32,12 @@ fn a_changed_replay_section_round_trips() {
             start_before_impact_s: 3.5,
             clip_dir: Some("D:/swings".into()),
             shot_cards: false,
+            speed: ReplaySpeed::Quarter,
         },
         ..FlighthookConfig::default()
     };
     let v = serde_json::to_value(&config).expect("ser");
+    assert_eq!(v["replay"]["speed"], "quarter");
     assert_eq!(v["replay"]["keep_shots"], 50);
     assert_eq!(v["replay"]["start_before_impact_s"], 3.5);
     assert_eq!(v["replay"]["clip_dir"], "D:/swings");
@@ -123,6 +126,7 @@ fn replay_values_out_of_range_are_errors() {
         start_before_impact_s: ReplaySection::MAX_START_BEFORE_IMPACT_S,
         clip_dir: None,
         shot_cards: true,
+        speed: ReplaySpeed::Full,
     };
     assert!(edge.error().is_none());
     let zero = ReplaySection {
@@ -159,11 +163,9 @@ fn camera_sections_round_trip_with_snake_case_positions() {
             rotation_deg: 90,
             yaw_deg: Some(4.0),
             pitch_deg: None,
-            replay_speed: ReplaySpeed::Quarter,
         };
         let v = serde_json::to_value(&section).expect("ser");
         assert_eq!(v["position"], key);
-        assert_eq!(v["replay_speed"], "quarter");
         let back: CameraSection = serde_json::from_value(v).expect("de");
         assert_eq!(back, section);
     }
@@ -177,7 +179,6 @@ fn a_camera_section_needs_only_its_camera() {
     assert_eq!(s.mode, CameraSection::AUTO_MODE);
     assert_eq!(s.camera_name, None);
     assert_eq!(s.camera, CameraSection::TEST_PATTERN);
-    assert_eq!(s.replay_speed, ReplaySpeed::Full);
 }
 
 #[test]

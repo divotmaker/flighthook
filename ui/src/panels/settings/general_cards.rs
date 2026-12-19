@@ -463,6 +463,24 @@ impl FlighthookApp {
             }
         }
         ui.horizontal(|ui| {
+            field_label(ui, "Replay speed:");
+            let speeds = ReplaySpeed::ALL;
+            let labels = speeds.map(ReplaySpeed::label);
+            let selected = speeds.iter().position(|s| *s == replay.speed).unwrap_or(0);
+            let toggle = theme::segmented_pills(ui, &labels, selected, None, theme::PILL_FONT);
+            devices::mark(ui, || "replay_speed".to_owned(), &toggle.response);
+            let (clicked, pills) = toggle.inner;
+            for (speed, pill) in speeds.iter().zip(&pills) {
+                devices::mark(ui, || format!("replay_speed:{speed:?}"), pill);
+            }
+            if let Some(speed) = clicked.map(|i| speeds[i])
+                && speed != replay.speed
+            {
+                replay.speed = speed;
+                changed = true;
+            }
+        });
+        ui.horizontal(|ui| {
             field_indent(ui);
             let check = ui.checkbox(&mut replay.shot_cards, "Show video on shot cards");
             devices::mark(ui, || "replay_shot_cards".to_owned(), &check);

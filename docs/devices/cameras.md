@@ -56,7 +56,6 @@ mode = "auto"              # or e.g. "1280x720@120"
 # rotation_deg = 0         # 0, 90, 180 or 270: turns the picture clockwise
 # yaw_deg = 0              # degrees off square, -30 to 30
 # pitch_deg = 0            # degrees tilted down from level, -30 to 30
-# replay_speed = "full"    # full | half | quarter | eighth: the speed its replays open at
 
 # optional; shown at its defaults
 [replay]
@@ -65,6 +64,7 @@ pre_roll_s = 4.0         # seconds before the estimated impact, 0 to 10
 post_roll_s = 1.5        # seconds after the shot is reported, 0 to 10
 start_before_impact_s = 2.0  # where a replay starts, before the estimated impact, 0 to 10
 shot_cards = true        # camera cards in the Shots tab's Cards view
+speed = "full"           # full | half | quarter | eighth: where replays open
 # clip_dir = "D:/swings" # default: flighthook/clips in your local data folder
 ```
 
@@ -92,7 +92,6 @@ Settings, Cameras holds one card per camera, then the **Replay** and
 | **Latency** | Seconds a frame is old when it arrives, 0 to 10. Blank is 0. Set it for a camera that delivers its frames late, such as a buffered network stream. See [Camera latency](#camera-latency). |
 | **Yaw** | How far the camera points off square, -30 to 30 degrees; positive points to the right of the target line for a right-hander. Blank is 0. |
 | **Pitch** | How far the camera tilts down from level, -30 to 30 degrees. Blank is 0. |
-| **Replay speed** | The speed a replay of this camera's clip opens at: 1× (the default), ½, ¼ or ⅛. A replay of several cameras opens at the speed of its first camera. |
 
 While the camera runs, its page shows the live view, for aiming it.
 
@@ -104,6 +103,7 @@ While the camera runs, its page shows the live view, for aiming it.
 | **Pre-roll** | Seconds recorded before the estimated impact, 0 to 10. Default 4. |
 | **Post-roll** | Seconds recorded after the launch monitor reports the shot, 0 to 10. Default 1.5. |
 | **Start before impact** | Where a replay starts, in seconds before the estimated impact, 0 to 10. Default 2: a backswing and downswing take 1.2 to 1.5 s, plus a buffer. See [Replay](#replay). |
+| **Replay speed** | The speed replays open at when flighthook's UI opens: 1× (the default), ½, ¼ or ⅛. Saving a new value also sets it for the replays opened from then on. See [Replay](#replay). |
 | **Show video on shot cards** | On by default: each camera gets a card beside the range bars in the Shots tab's Cards view. Off leaves those cards out; clips are still recorded. |
 | **Clip folder** | Where the clips are written, an AVI file and its index per camera in a folder per clip. Shown only; set `clip_dir` in the config file to move it. |
 
@@ -166,8 +166,10 @@ view, and in a column of the Table view. Replay opens over the Shots tab with th
 cameras side by side, synced on time, and a scrubber with the estimated
 impact marked in gold. It opens already playing, looping, once the frames at its
 start point have loaded. Pause, slow motion (1× · ½ · ¼ · ⅛), step frame by
-frame, or drag the scrubber. It opens at its first camera's **Replay speed**
-(camera card, 1× by default); a speed picked in the replay applies to that replay only. A replay opens 2 s before the estimated impact
+frame, or drag the scrubber. Replays open at the **Replay speed** on the
+Replay card (1× by default). A speed picked in a replay, or in the Cameras
+tab's player, is the speed every later replay opens at, until the app or
+browser page is opened again; it is not saved. A replay opens 2 s before the estimated impact
 (`start_before_impact_s`, 0 to 10 s on the Replay card): a backswing and
 downswing take 1.2 to 1.5 s, with a buffer. A green line on the scrubber
 marks that point. **Loop** is on by default: playback that reaches the end of

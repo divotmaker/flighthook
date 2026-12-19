@@ -248,6 +248,45 @@ fn number_keys_default_on_and_are_written_only_when_off() {
     assert_eq!(back, c);
 }
 
+/// `[replay] speed`: full by default and left out of the file there; another
+/// speed is written and read back.
+#[test]
+fn replay_speed_defaults_to_full_and_is_written_only_when_changed() {
+    let c: FlighthookConfig = toml::from_str(GOLDEN_DEFAULT_TOML).expect("parses");
+    assert_eq!(c.replay.speed, flighthook::ReplaySpeed::Full);
+    let out = toml::to_string_pretty(&c).expect("ser");
+    assert!(!out.contains("speed"), "{out}");
+
+    for (speed, key) in [
+        (flighthook::ReplaySpeed::Half, "half"),
+        (flighthook::ReplaySpeed::Quarter, "quarter"),
+        (flighthook::ReplaySpeed::Eighth, "eighth"),
+    ] {
+        let file = format!("{GOLDEN_DEFAULT_TOML}\n[replay]\nspeed = \"{key}\"\n");
+        let c: FlighthookConfig = toml::from_str(&file).expect("parses");
+        assert_eq!(c.replay.speed, speed);
+        let out = toml::to_string_pretty(&c).expect("ser");
+        // Under `[replay]`, after the section's other keys.
+        let replay = out.find("[replay]").expect("replay table");
+        let line = out.find(&format!("\nspeed = \"{key}\"\n")).expect("speed");
+        assert!(replay < line, "{out}");
+        let back: FlighthookConfig = toml::from_str(&out).expect("parses");
+        assert_eq!(back, c);
+    }
+}
+
+/// A camera table carrying a `replay_speed` key loads, ignoring it, and is
+/// written back without it.
+#[test]
+fn a_camera_replay_speed_key_is_ignored() {
+    let src = "[camera.0]\nname = \"Cam\"\ncamera = \"test-pattern\"\nreplay_speed = \"eighth\"\n";
+    let c: FlighthookConfig = toml::from_str(src).expect("parses");
+    assert!(c.camera.contains_key("0"));
+    assert_eq!(c.replay.speed, flighthook::ReplaySpeed::Full);
+    let out = toml::to_string_pretty(&c).expect("ser");
+    assert!(!out.contains("replay_speed"), "{out}");
+}
+
 #[test]
 fn simulation_table_round_trips() {
     let src = "[simulation]\nmode = \"off\"\naltitude = \"5280ft\"\ntemperature_c = 30.0\nsurface = \"green\"\n";

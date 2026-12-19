@@ -2779,8 +2779,7 @@ fn camera_latency_saves_and_is_validated() {
 }
 
 #[test]
-fn rotation_yaw_pitch_and_replay_speed_are_on_a_camera_card_save_and_are_validated() {
-    use flighthook::ReplaySpeed;
+fn rotation_yaw_and_pitch_are_on_a_camera_card_save_and_are_validated() {
     let screen = Screen::new();
     let id = "camera.0";
     let mut app = app_with_camera();
@@ -2879,29 +2878,6 @@ fn rotation_yaw_pitch_and_replay_speed_are_on_a_camera_card_save_and_are_validat
     }
     device(&mut app, id).cam.yaw = String::new();
     device(&mut app, id).cam.pitch = String::new();
-    // A replay speed pill, at the bottom of the body: saved with the
-    // camera, left out of the file at full speed.
-    assert!(
-        serde_json::to_value(section(&app))
-            .unwrap()
-            .get("replay_speed")
-            .is_none()
-    );
-    screen.frame(
-        &mut app,
-        vec![Event::PointerMoved(card.center()), wheel(-1000.0)],
-    );
-    let marks = screen.frame(&mut app, Vec::new());
-    let marks = screen.click_mark(
-        &mut app,
-        &marks,
-        &format!("camera_replay_speed:{id}:Eighth"),
-    );
-    assert_eq!(device(&mut app, id).cam.replay_speed, ReplaySpeed::Eighth);
-    assert!(enabled(&marks, &format!("save:{id}")));
-    let json = serde_json::to_value(section(&app)).unwrap();
-    assert_eq!(json["replay_speed"], "eighth");
-    device(&mut app, id).cam.replay_speed = ReplaySpeed::Full;
     // A rotation from a hand-edited file that is not a quarter turn: the
     // error under Rotation, at the top of the body.
     device(&mut app, id).cam.rotation = 45;
@@ -2923,7 +2899,6 @@ fn rotation_yaw_pitch_and_replay_speed_are_on_a_camera_card_save_and_are_validat
             rotation_deg: 270,
             yaw_deg: Some(-6.0),
             pitch_deg: Some(12.5),
-            replay_speed: ReplaySpeed::Quarter,
             ..Default::default()
         },
     );
@@ -2934,14 +2909,8 @@ fn rotation_yaw_pitch_and_replay_speed_are_on_a_camera_card_save_and_are_validat
         (cam.rotation, cam.yaw.as_str(), cam.pitch.as_str()),
         (270, "-6", "12.5")
     );
-    assert_eq!(cam.replay_speed, ReplaySpeed::Quarter);
     assert_eq!(app.settings.saved_rotation(id), Some(270));
     assert_eq!(app.settings.saved_rotation("camera.9"), None);
-    assert_eq!(
-        app.settings.saved_replay_speed(id),
-        Some(ReplaySpeed::Quarter)
-    );
-    assert_eq!(app.settings.saved_replay_speed("camera.9"), None);
 }
 
 #[test]
@@ -3780,6 +3749,49 @@ fn the_replay_card_saves_the_shot_cards_checkbox() {
     app.settings.global_dirty = false;
     app.settings.load_from(&off);
     assert!(app.settings.shot_cards_enabled());
+}
+
+/// The Replay card's Replay speed saves with the card, left out of the
+/// file at full speed, and a saved change is the speed replays open at.
+#[test]
+fn the_replay_card_saves_the_replay_speed_and_a_saved_change_applies() {
+    use flighthook::ReplaySpeed;
+    let screen = Screen::new();
+    let mut app = app();
+    let saved = app.settings.to_request();
+    app.settings.load_from(&saved);
+    let marks = screen.frame(&mut app, Vec::new());
+    assert_eq!(app.settings.replay.speed, ReplaySpeed::Full);
+    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Full);
+    assert!(!marks.contains_key("save:replay"));
+
+    let save = |app: &mut FlighthookApp| {
+        let posted = app.settings.begin_save(SaveTarget::Global);
+        app.pending.lock().unwrap().settings_save =
+            Some(Ok(crate::types::PostSettingsResponse::default()));
+        app.apply_pending();
+        assert!(!app.settings.global_dirty);
+        serde_json::to_value(&posted.replay).unwrap()
+    };
+    let marks = screen.click_mark(&mut app, &marks, "replay_speed:Quarter");
+    assert_eq!(app.settings.replay.speed, ReplaySpeed::Quarter);
+    assert!(enabled(&marks, "save:replay"));
+    assert_eq!(
+        app.settings.replay_speed(),
+        ReplaySpeed::Full,
+        "not saved yet"
+    );
+    let posted = save(&mut app);
+    assert_eq!(posted["speed"], "quarter");
+    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Quarter);
+
+    // A pick in a player, then a change saved on the card: the card's.
+    app.settings.pick_replay_speed(ReplaySpeed::Half);
+    let marks = screen.frame(&mut app, Vec::new());
+    let _ = screen.click_mark(&mut app, &marks, "replay_speed:Full");
+    let posted = save(&mut app);
+    assert!(posted.get("speed").is_none(), "{posted}");
+    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Full);
 }
 
 #[test]

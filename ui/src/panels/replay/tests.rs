@@ -585,35 +585,22 @@ fn a_camera_that_failed_does_not_hold_the_start() {
     assert_eq!(playhead(&view) - start, 100 * MS);
 }
 
-/// A replay opens at the replay speed of the camera it plays first; a pick
-/// in the player changes only the replay on screen.
+/// A replay opens at the speed it was set to; once open, the speed on
+/// screen is the player's own.
 #[test]
-fn a_replay_opens_at_its_first_cameras_speed() {
+fn a_replay_opens_at_the_speed_it_is_set_to() {
     let t = track(1000, 10, 100, 50);
     let span = (t.start_ns, t.end_ns());
-    let speed = |camera: &str| match camera {
-        "camera.0" => ReplaySpeed::Quarter,
-        _ => ReplaySpeed::Eighth,
-    };
-    let mut view = ReplayView::new(
-        1,
-        &shot(&["camera.0", "camera.1"]),
-        str::to_owned,
-        false,
-        0.3,
-    );
+    let mut view = ReplayView::new(1, &shot(&["camera.0"]), str::to_owned, false, 0.3);
     view.mode = BodyTrackingMode::Off;
-    view.set_speed(speed);
-    // The second camera's sidecar is in first.
-    let reply = sidecar(&view, "camera.1", &t);
+    view.set_speed(ReplaySpeed::Quarter);
+    let reply = sidecar(&view, "camera.0", &t);
     view.reply(reply);
     assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Quarter);
     view.apply(ReplayAction::Speed(ReplaySpeed::Half), span, &[]);
-    view.set_speed(speed);
-    let reply = sidecar(&view, "camera.0", &t);
-    view.reply(reply);
+    view.set_speed(ReplaySpeed::Eighth);
     assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Half);
-    // Without a saved speed it opens at full speed.
+    // Not set: full speed.
     let (view, ..) = opened(&["camera.0"], &["camera.0"]);
     assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Full);
 }

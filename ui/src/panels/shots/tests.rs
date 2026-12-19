@@ -4169,6 +4169,33 @@ fn click_marked(
     marked_frame(ctx, app, Vec::new()).0
 }
 
+/// Replay `seq`'s sidecars arrive for `cameras`: clips from 1.0 to 2.0 s,
+/// the impact at 1.5 s.
+fn send_sidecars(app: &mut FlighthookApp, seq: u64, cameras: &[&str]) {
+    for camera in cameras {
+        let t = crate::replay::tests::track(1000, 10, 100, 50);
+        let json = serde_json::json!({
+            "version": 1, "fourcc": "MJPG", "width": 64, "height": 48,
+            "fps": {"nominal": null, "measured": 100.0},
+            "start_ns": t.start_ns, "frames": t.frames,
+            "trigger_index": 50, "impact_index": 50,
+            "trigger_ns": 500_000_000, "impact_ns": 500_000_000,
+            "complete": true, "dropped": 0, "truncated": false,
+        });
+        app.pending
+            .lock()
+            .unwrap()
+            .replay
+            .push(crate::net::ReplayReply::Sidecar {
+                replay: seq,
+                camera: (*camera).into(),
+                result: stance::sidecar::Sidecar::from_json(&json.to_string())
+                    .map_err(|e| e.to_string()),
+            });
+    }
+    app.apply_pending();
+}
+
 #[test]
 fn a_shot_with_clips_has_a_replay_chip_that_opens_the_replay() {
     let ctx = egui::Context::default();
@@ -4193,28 +4220,7 @@ fn a_shot_with_clips_has_a_replay_chip_that_opens_the_replay() {
     // clip (1.0 to 2.0 s, impact at 1.5 s) starts later than, so from its
     // start; the playhead holds there while the frames are on their way.
     let seq = app.replay_seq;
-    for camera in ["camera.0", "camera.1"] {
-        let t = crate::replay::tests::track(1000, 10, 100, 50);
-        let json = serde_json::json!({
-            "version": 1, "fourcc": "MJPG", "width": 64, "height": 48,
-            "fps": {"nominal": null, "measured": 100.0},
-            "start_ns": t.start_ns, "frames": t.frames,
-            "trigger_index": 50, "impact_index": 50,
-            "trigger_ns": 500_000_000, "impact_ns": 500_000_000,
-            "complete": true, "dropped": 0, "truncated": false,
-        });
-        app.pending
-            .lock()
-            .unwrap()
-            .replay
-            .push(crate::net::ReplayReply::Sidecar {
-                replay: seq,
-                camera: camera.into(),
-                result: stance::sidecar::Sidecar::from_json(&json.to_string())
-                    .map_err(|e| e.to_string()),
-            });
-    }
-    app.apply_pending();
+    send_sidecars(&mut app, seq, &["camera.0", "camera.1"]);
     marked_frame(&ctx, &mut app, Vec::new());
     let marks = marked_frame(&ctx, &mut app, Vec::new()).0;
     for name in [
@@ -4265,6 +4271,68 @@ fn a_shot_with_clips_has_a_replay_chip_that_opens_the_replay() {
 
     let _ = click_marked(&ctx, &mut app, &marks, "replay:close");
     assert!(app.replay.is_none());
+}
+
+/// After the start a replay opens at the saved `[replay] speed`; a speed
+/// picked in a player is the speed every later replay opens at, the
+/// modal's and the inline player's, and it is not saved.
+#[test]
+fn a_speed_picked_in_a_replay_is_the_next_replays_and_is_not_saved() {
+    use flighthook::ReplaySpeed;
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let mut app = cards_app();
+    let mut saved = app.settings.to_request();
+    saved.replay.speed = ReplaySpeed::Quarter;
+    app.settings.load_from(&saved);
+    let last = app.shots.len() - 1;
+    app.shots[last].video = vec![clip("camera.0")];
+    app.shots_rev += 1;
+    let speed = |view: &Option<crate::panels::replay::ReplayView>| {
+        view.as_ref().unwrap().playback.as_ref().unwrap().speed
+    };
+    let open = |app: &mut FlighthookApp| {
+        marked_frame(&ctx, app, Vec::new());
+        let marks = marked_frame(&ctx, app, Vec::new()).0;
+        click_marked(&ctx, app, &marks, "replay");
+        let seq = app.replay_seq;
+        send_sidecars(app, seq, &["camera.0"]);
+        marked_frame(&ctx, app, Vec::new());
+        marked_frame(&ctx, app, Vec::new()).0
+    };
+    let marks = open(&mut app);
+    assert_eq!(speed(&app.replay), ReplaySpeed::Quarter, "the saved speed");
+
+    let marks = click_marked(&ctx, &mut app, &marks, "replay:speed:Half");
+    assert_eq!(speed(&app.replay), ReplaySpeed::Half);
+    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Half);
+    assert!(!app.settings.global_dirty, "no edit");
+    assert_eq!(app.settings.replay.speed, ReplaySpeed::Quarter);
+    assert_eq!(
+        app.settings.saved_config_ref().unwrap().replay.speed,
+        ReplaySpeed::Quarter
+    );
+    assert_eq!(
+        app.settings.build_global_request().replay.speed,
+        ReplaySpeed::Quarter
+    );
+    // Reloading the same saved settings keeps the pick.
+    app.settings.load_from(&saved);
+    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Half);
+
+    let _ = click_marked(&ctx, &mut app, &marks, "replay:close");
+    assert!(app.replay.is_none());
+    open(&mut app);
+    assert_eq!(speed(&app.replay), ReplaySpeed::Half, "the next replay");
+    app.replay = None;
+    app.sync_shot_player(&ctx, last);
+    let seq = app.shot_player.as_ref().unwrap().seq();
+    send_sidecars(&mut app, seq, &["camera.0"]);
+    assert_eq!(
+        speed(&app.shot_player),
+        ReplaySpeed::Half,
+        "the inline player"
+    );
 }
 
 /// `app` with connected cameras `camera.0` "Face-on" and `camera.1`

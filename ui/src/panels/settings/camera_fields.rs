@@ -1,5 +1,4 @@
-//! The Cameras section's camera card fields: camera picker, mode, position, timing, latency, rotation and
-//! replay speed.
+//! The Cameras section's camera card fields: camera picker, mode, position, timing, latency and rotation.
 
 use super::*;
 
@@ -44,8 +43,8 @@ pub(super) fn camera_timing_field(ui: &mut egui::Ui, dev: &mut DeviceFormEntry, 
 }
 
 /// A camera card's fields: Camera, then Rotation (in sight without
-/// scrolling, for a quick setup), Position, Video mode, Latency, Yaw,
-/// Pitch and Replay speed. Returns whether the camera list was asked to refresh.
+/// scrolling, for a quick setup), Position, Video mode, Latency, Yaw and
+/// Pitch. Returns whether the camera list was asked to refresh.
 pub(super) fn camera_fields(
     ui: &mut egui::Ui,
     dev: &mut DeviceFormEntry,
@@ -266,31 +265,5 @@ pub(super) fn camera_fields(
             );
         }
     }
-
-    ui.horizontal(|ui| {
-        field_label(ui, "Replay speed:");
-        let speeds = ReplaySpeed::ALL;
-        let labels = speeds.map(ReplaySpeed::label);
-        let selected = speeds
-            .iter()
-            .position(|s| *s == dev.cam.replay_speed)
-            .unwrap_or(0);
-        let toggle = theme::segmented_pills(ui, &labels, selected, None, theme::PILL_FONT);
-        devices::mark(
-            ui,
-            || format!("camera_replay_speed:{own}"),
-            &toggle.response,
-        );
-        let (clicked, pills) = toggle.inner;
-        for (speed, pill) in speeds.iter().zip(&pills) {
-            devices::mark(ui, || format!("camera_replay_speed:{own}:{speed:?}"), pill);
-        }
-        if let Some(speed) = clicked.map(|i| speeds[i])
-            && speed != dev.cam.replay_speed
-        {
-            dev.cam.replay_speed = speed;
-            dev.dirty = true;
-        }
-    });
     refresh
 }
