@@ -93,7 +93,7 @@ Settings, Cameras holds one card per camera, then the **Replay** and
 | **Latency** | Seconds a frame is old when it arrives, 0 to 10. Blank is 0. Set it for a camera that delivers its frames late, such as a buffered network stream. See [Camera latency](#camera-latency). |
 | **Yaw** | How far the camera points off square, -30 to 30 degrees; positive points to the right of the target line for a right-hander. Blank is 0. |
 | **Pitch** | How far the camera tilts down from level, -30 to 30 degrees. Blank is 0. |
-| **Card replay speed** | The speed this camera's card in the Shots tab's Cards view loops its clip at: **Default** (the default) follows the replay speed in use, or 1×, ½, ¼ or ⅛. Replays are not affected. See [Replay](#replay). |
+| **Card replay speed** | The speed this camera's card in the Shots tab's Cards view loops its clip at: **Default** (the default) follows the replay speed in use, or 1×, ½, ¼ or ⅛. A replay opened from the camera's card opens at it too; the Replay button's replay is not affected. See [Replay](#replay). |
 
 While the camera runs, its page shows the live view, for aiming it.
 
@@ -185,10 +185,11 @@ The **Cameras** tab plays the shot's clips too, in the page rather than over
 it (see [Cameras tab](#cameras-tab)).
 
 In the Cards view, each connected camera can also have a card beside the
-range bars, when the window has room. A click on a camera card opens its
-clip larger in the replay, with only that camera. The cycle icon at the right
-of the card's name strip cycles what the card shows; a camera card without a
-clip of the shown shot cycles on a click anywhere. It loops the shown shot's clip from that camera, cropped to fill the
+range bars, when the window has room. A click on a card's title (the strip
+with its name) cycles what the card shows. A click on the picture opens that
+camera's clip larger in the replay, with only that camera, at the camera's
+**Card replay speed**; on a card without a clip of the shown shot it does
+nothing. It loops the shown shot's clip from that camera, cropped to fill the
 card, from the same start point to the end of the clip. It plays at the
 camera's **Card replay speed** on its camera card; at **Default** it plays at the
 speed a replay would open at now (the Replay card's **Replay speed**, or the

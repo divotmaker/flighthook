@@ -1025,54 +1025,40 @@ pub(super) fn stats_card(
     }
 }
 
-/// Whether the card in the row beside the range bars at `rect` (slot
-/// `slot`) was clicked, with the pointer cursor over it.
-pub(super) fn row_card_clicked(ui: &egui::Ui, rect: egui::Rect, slot: usize) -> bool {
-    rect.width() >= 1.0
-        && ui
-            .interact(rect, ui.id().with(("row_card", slot)), egui::Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-}
-
-/// What a click on a camera card in the row asks for.
+/// Where a click on a card in the row beside the range bars landed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CameraCardClick {
-    /// Show something else in the slot.
-    Cycle,
-    /// Open the card's clip larger, in the replay.
-    Open,
+pub(super) enum RowCardClick {
+    /// On its title strip: show something else in the slot.
+    Title,
+    /// On the rest of it: open the popup with more.
+    Body,
 }
 
-/// The click on the camera card at `rect` (slot `slot`), with the cycle
-/// icon drawn in its name strip, top-right: on the icon it cycles the
-/// slot; anywhere else it opens the card's clip when it has one
-/// (`has_clip`), else it cycles.
-pub(super) fn camera_card_clicked(
-    ui: &mut egui::Ui,
+/// The click on the card in the row beside the range bars at `rect` (slot
+/// `slot`): its title strip (the top [`impact::HEAD_H`] band, where its
+/// name sits) always takes clicks; the body under it only when `body`.
+/// The cursor is a pointer over what takes clicks.
+pub(super) fn row_card_click(
+    ui: &egui::Ui,
     rect: egui::Rect,
     slot: usize,
-    has_clip: bool,
-) -> Option<CameraCardClick> {
-    let body = row_card_clicked(ui, rect, slot);
-    let at = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - impact::HEAD_H, rect.top()),
-        egui::vec2(impact::HEAD_H, impact::HEAD_H),
-    );
-    let cycle = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            theme::icon(ui, theme::Icon::Sync, impact::HEAD_H, theme::ACCENT, true)
-        })
-        .inner;
-    devices::mark(ui, || format!("card:cycle:{slot}"), &cycle);
-    if cycle.clicked() {
-        Some(CameraCardClick::Cycle)
-    } else if body {
-        Some(if has_clip {
-            CameraCardClick::Open
-        } else {
-            CameraCardClick::Cycle
-        })
+    body: bool,
+) -> Option<RowCardClick> {
+    if rect.width() < 1.0 {
+        return None;
+    }
+    let (title, rest) = rect.split_top_bottom_at_y(rect.top() + impact::HEAD_H.min(rect.height()));
+    let sense = |at: egui::Rect, id: &str| {
+        ui.interact(at, ui.id().with((id, slot)), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+    };
+    let opened = body && rest.height() > 0.0 && sense(rest, "row_card_body").clicked();
+    let title = sense(title, "row_card_title");
+    devices::mark(ui, || format!("card:title:{slot}"), &title);
+    if title.clicked() {
+        Some(RowCardClick::Title)
+    } else if opened {
+        Some(RowCardClick::Body)
     } else {
         None
     }

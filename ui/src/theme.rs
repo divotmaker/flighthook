@@ -786,8 +786,6 @@ pub(crate) enum Icon {
     Video,
     /// `refresh`.
     Refresh,
-    /// `sync`.
-    Sync,
     /// `download`.
     Download,
     /// `export`.
@@ -816,7 +814,6 @@ impl Icon {
             Icon::ChevronRight => '\u{eab6}',
             Icon::Video => '\u{ead9}',
             Icon::Refresh => '\u{eb37}',
-            Icon::Sync => '\u{ea77}',
             Icon::Download => '\u{ec74}',
             Icon::Export => '\u{ebac}',
             Icon::Info => '\u{ea74}',
@@ -1030,9 +1027,8 @@ mod tests {
     fn replay_icons_are_codicons_glyphs() {
         // Codepoints from Codicons' mapping.json: play 60204, debug-pause
         // 60113, chevron-left 60085, chevron-right 60086,
-        // device-camera-video 60121, refresh 60215, sync 60023, download
-        // 60532, export 60332, search 60013, debug-disconnect 60112, book
-        // 60068.
+        // device-camera-video 60121, refresh 60215, download 60532, export
+        // 60332, search 60013, debug-disconnect 60112, book 60068.
         let icons = [
             (Icon::Play, '\u{eb2c}'),
             (Icon::Pause, '\u{ead1}'),
@@ -1040,7 +1036,6 @@ mod tests {
             (Icon::ChevronRight, '\u{eab6}'),
             (Icon::Video, '\u{ead9}'),
             (Icon::Refresh, '\u{eb37}'),
-            (Icon::Sync, '\u{ea77}'),
             (Icon::Download, '\u{ec74}'),
             (Icon::Export, '\u{ebac}'),
             (Icon::Search, '\u{ea6d}'),

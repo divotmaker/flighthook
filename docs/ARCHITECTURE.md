@@ -3818,7 +3818,7 @@ holds `Cards | Table` and, in Table, the "italic = simulated" legend.
   SET 2 · DR · 4 ----  CARRY 148 [|○●]    217   |CARRY..4| |        | | '--'   |
                        LATERAL L [=○|●]     R   |LATERAL | |        | |TOE  mm |
                        (cards: stats, cameras,  +--------+ +--------+ +--------+
-                        face impact; up to 3, click or icon cycles)
+                        face impact; up to 3, title click cycles)
   [#40      ]          BALL --------  FLIGHT --------------  CLUB ----------------------
   (list scrolls)       [Direction]    [Apex]    [Offline]    [Club speed] [Smash] [Path]
   ------------------   [Sidespin]     [Descent] [Roll]       [AoA]        [Face]  [Loft]
@@ -4193,11 +4193,15 @@ Stats, face impact is the rightmost, and cameras fill the cards between in
 order. The first time face impact is available in the session (and again
 after Clear history) it takes the rightmost card, as a new card when one
 fits, else in place of what was there; after that the user's choices stand.
-A click on a card (except on a face impact dot, which selects its shot, and
-on a camera card with a clip of the shown shot, which opens its replay; see
-the camera card below) moves it on to the next source in cycle order that no other card shows,
-wrapping round, and does nothing when every source is on screen; the cursor
-is a pointer over the cards, with no hover text. A camera that disconnects
+A click on a card's title strip (its top `impact::HEAD_H` band, where the
+name or readout sits; mark `card:title:<slot>`) moves it on to the next
+source in cycle order that no other card shows, wrapping round, and does
+nothing when every source is on screen. A click on the rest of a card opens
+a popup with more: a camera card with a clip of the shown shot opens its
+replay, the face impact card opens the face larger (both below); the stats
+card's body and a camera card's without a clip take no clicks. One helper
+splits each card's clicks (`shots::range::row_card_click`). The cursor is a
+pointer over what takes clicks, with no hover text. A camera that disconnects
 frees its card (it takes the first source not on screen other than face
 impact, or the row loses a card; when face impact is all that is left, it
 takes the rightmost card, so it never moves into the middle); one that
@@ -4231,7 +4235,8 @@ font and size) and, under it, the shown shot's clip from that camera:
 playing at `SettingsForm::card_replay_speed`: the camera's saved
 `card_replay_speed`, else the session speed `SettingsForm::replay_speed`, set on
 the card every screen update (`CardClip::set_speed`), so a change reaches a
-clip already looping; the replay players use only the session speed. It loops from the replay's start point (`[replay]
+clip already looping; the replay players open at the session speed, except
+the replay a camera card opens (below). It loops from the replay's start point (`[replay]
 start_before_impact_s` before the impact, `replay::start_point`) to the end
 of the last frame, starting once the frame at the start point is in. Each
 frame is cut to the card body's aspect about its center (no letterbox) and
@@ -4261,13 +4266,13 @@ and the replay view of the shown shot drop every card's clip, and the cards
 fetch and decode again when the row returns. While it plays a card asks for
 a repaint when its next kept frame is due at its speed (`request_repaint_after`), never sooner
 than 1/60 s, so a faster camera skips frames to keep its time; it asks none
-while the replay view is open. The card's name strip ends in a cycle icon
-(`theme::Icon::Sync`, `impact::HEAD_H` square, top-right; the name is laid
-out short of it): a click on it cycles the card
-(`shots::range::camera_card_clicked`). A click anywhere else on a card with a
-clip of the shown shot opens the replay view with that camera alone
-(`FlighthookApp::open_replay_of`), the same modal as the shot header's Replay
-chip (`open_replay`); on a card without one it cycles the card. With `[replay] shot_cards` false in the saved
+while the replay view is open. A click on its name strip cycles the card. A
+click on its picture, when it has a clip of the shown shot, opens the replay
+view with that camera alone (`FlighthookApp::open_replay_of`), the same
+modal as the shot header's Replay chip (`open_replay`), opening at the
+camera's card speed (`SettingsForm::card_replay_speed`; `ReplayView::card`
+records the camera) where the Replay chip's opens at the session speed; a
+speed picked in it is a pick like any other (`pick_replay_speed`). With `[replay] shot_cards` false in the saved
 settings (`SettingsForm::shot_cards_enabled`, true until they load) the row's
 sources hold no cameras, so it lays out as with no camera connected, and
 `drop_hidden_card_clips` drops every card's clip; recording, the Cameras tab
@@ -4303,8 +4308,17 @@ millimeters (`-` when the shown shot has no reading), 12.5 pt, shrinking to
 10 pt in a narrow panel and cut short with an ellipsis only if it is still
 too wide there; TOE, HEEL and mm sit under
 the face's ends. Hovering a dot shows its shot (`#5282 · 7I`, the device
-with two or more) and `4 mm toe · 2 mm low`; a click shows that shot, as
-on the charts.
+with two or more) and `4 mm toe · 2 mm low`. On the card, a click on the
+face (anything under the readout strip) opens the face popup
+(`FlighthookApp::render_face_popup`, `FlighthookApp::face_popup`, an
+`impact::FacePopup`): an `egui::Modal` in the replay modal's card frame,
+titled "Face impact" with a Close button, closing on Escape or a click
+outside, that draws the same panel (`paint_face_panel` over the Cards view's
+`FacePanel`, refreshed every screen update, so it follows new shots) as
+large as 90 % of the screen allows in the face card's shape. A click on a
+dot in it shows that shot, as on the charts, and the popup stays open. It
+closes when face impact leaves the row's sources; opening the replay closes
+it and opening it closes the replay.
 
 **Flight** (beta, `ui/src/panels/flight.rs`) is a side view of the ball
 flights in the Cards view's bottom row (see the layout above). The chart is

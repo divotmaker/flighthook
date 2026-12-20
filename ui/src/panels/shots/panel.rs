@@ -294,6 +294,7 @@ impl FlighthookApp {
             .frame(egui::Frame::new())
             .show_inside(ui, |ui| self.render_shots_body(ui));
         self.render_replay(ui.ctx());
+        self.render_face_popup(ui.ctx());
     }
 
     /// The tab's toolbar and, under it, its body: Cards or Table with the
@@ -1145,9 +1146,9 @@ impl FlighthookApp {
             .map_or(12.0, |r| CardLook::headline(r.size()).label);
 
         let mut header = HeaderClick::default();
-        let mut picked_shot = None;
         let mut cycled = None;
         let mut opened = None;
+        let mut open_face = None;
         ui.scope(|ui| {
             ui.spacing_mut().scroll = scroll;
             egui::ScrollArea::vertical()
@@ -1188,37 +1189,40 @@ impl FlighthookApp {
                             if rect.width() <= 0.0 {
                                 continue;
                             }
-                            let clicked = match source {
+                            let click = match source {
                                 CardSource::Stats => {
                                     stats_card(ui.painter(), rect, &bars, &at.rows, title_size);
-                                    row_card_clicked(ui, rect, slot)
+                                    row_card_click(ui, rect, slot, false)
                                 }
                                 CardSource::Camera(id) => {
                                     self.camera_card(ui, rect, id);
                                     let has_clip =
                                         self.shots[i].video.iter().any(|v| v.camera == *id);
-                                    match camera_card_clicked(ui, rect, slot, has_clip) {
-                                        Some(CameraCardClick::Cycle) => true,
-                                        Some(CameraCardClick::Open) => {
-                                            opened = Some(id.clone());
-                                            false
-                                        }
-                                        None => false,
+                                    let click = row_card_click(ui, rect, slot, has_clip);
+                                    if click == Some(RowCardClick::Body) {
+                                        opened = Some(id.clone());
                                     }
+                                    click
                                 }
-                                CardSource::Face => match face_panel
-                                    .as_ref()
-                                    .and_then(|panel| impact::paint_face_panel(ui, rect, panel))
-                                {
-                                    Some(impact::FaceClick::Shot(shot)) => {
-                                        picked_shot = Some(shot);
-                                        false
+                                // The face panel takes the body's clicks (its
+                                // dots keep their hover), the title strip
+                                // over it the title's.
+                                CardSource::Face => {
+                                    let body = face_panel
+                                        .as_ref()
+                                        .and_then(|panel| impact::paint_face_panel(ui, rect, panel))
+                                        .is_some();
+                                    if let Some(popup) = &mut self.face_popup {
+                                        popup.shape = rect.size();
                                     }
-                                    Some(impact::FaceClick::Panel) => true,
-                                    None => false,
-                                },
+                                    let click = row_card_click(ui, rect, slot, false);
+                                    if body && click.is_none() {
+                                        open_face = Some(rect.size());
+                                    }
+                                    click
+                                }
                             };
-                            if clicked {
+                            if click == Some(RowCardClick::Title) {
                                 cycled = Some(slot);
                             }
                         }
@@ -1273,15 +1277,71 @@ impl FlighthookApp {
         if header.replay {
             self.open_replay(ui.ctx(), i);
         }
-        if let Some(shot) = picked_shot {
-            self.select_shot(shot);
-            self.shot_focus.reveal();
+        // The open face popup follows the panel, and closes with it.
+        if let Some(shape) = open_face {
+            self.replay = None;
+            self.face_popup = face_panel.map(|panel| impact::FacePopup { panel, shape });
+        } else if self.face_popup.is_some() {
+            self.face_popup = face_panel
+                .zip(self.face_popup.take())
+                .map(|(panel, popup)| impact::FacePopup { panel, ..popup });
         }
         if let Some(slot) = cycled {
             self.card_row.click(&sources, slot);
         }
         if let Some(camera) = opened {
             self.open_replay_of(ui.ctx(), i, &camera);
+        }
+    }
+
+    /// The face popup over the Shots tab, while one is open: the face
+    /// panel as large as the screen allows in the face card's shape. A
+    /// click on a dot shows that shot; the popup stays open.
+    pub(crate) fn render_face_popup(&mut self, ctx: &egui::Context) {
+        /// The share of the screen the popup may take.
+        const SHARE: f32 = 0.9;
+        /// The modal's margin, title row and the space under it.
+        const CHROME: egui::Vec2 = egui::vec2(32.0, 72.0);
+        let Some(popup) = &self.face_popup else {
+            return;
+        };
+        let room = ctx.content_rect().size() * SHARE - CHROME;
+        let shape = popup.shape.max(egui::vec2(1.0, 1.0));
+        let size = shape * (room.x / shape.x).min(room.y / shape.y).max(0.1);
+        let mut close = false;
+        let mut picked = None;
+        let modal = egui::Modal::new(egui::Id::new("face_popup"))
+            .frame(theme::card().inner_margin(egui::Margin::same(16)))
+            .show(ctx, |ui| {
+                ui.set_width(size.x);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("Face impact")
+                            .size(17.0)
+                            .strong()
+                            .color(theme::TEXT),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let button = ui.button("Close");
+                        devices::mark(ui, || "face:close".to_owned(), &button);
+                        close = button.clicked();
+                    });
+                });
+                ui.add_space(8.0);
+                let (rect, face) = ui.allocate_exact_size(size, egui::Sense::hover());
+                devices::mark(ui, || "face:panel".to_owned(), &face);
+                if let Some(impact::FaceClick::Shot(shot)) =
+                    impact::paint_face_panel(ui, rect, &popup.panel)
+                {
+                    picked = Some(shot);
+                }
+            });
+        if let Some(shot) = picked {
+            self.select_shot(shot);
+            self.shot_focus.reveal();
+        }
+        if close || modal.should_close() {
+            self.face_popup = None;
         }
     }
 

@@ -720,6 +720,15 @@ pub(crate) struct FacePanel {
     pub(crate) readout: String,
 }
 
+/// The open face popup: the Cards view's face panel drawn larger, kept up
+/// to date by the Cards view each screen update.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FacePopup {
+    pub(crate) panel: FacePanel,
+    /// The size of the face card in the row: the popup keeps its shape.
+    pub(crate) shape: egui::Vec2,
+}
+
 /// How the panel names a shot in its hover: `#5282 · 7I`, and the device
 /// when `device` is given.
 fn shot_title(shot: &ShotRow, device: Option<&str>) -> String {

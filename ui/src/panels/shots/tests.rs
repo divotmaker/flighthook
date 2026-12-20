@@ -4428,12 +4428,17 @@ fn row_cards(ctx: &egui::Context) -> Vec<egui::Rect> {
         .unwrap_or_default()
 }
 
-/// The cycle icon of the card in row slot `slot`, as last painted.
-fn cycle_icon(ctx: &egui::Context, slot: usize) -> egui::Rect {
+/// The title strip of the card in row slot `slot`, as last painted.
+fn card_title(ctx: &egui::Context, slot: usize) -> egui::Rect {
+    marked(ctx, &format!("card:title:{slot}"))
+}
+
+/// The control marked `name`, as last painted.
+fn marked(ctx: &egui::Context, name: &str) -> egui::Rect {
     let marks = ctx
         .data(|d| d.get_temp::<devices::Marks>(egui::Id::NULL))
         .unwrap_or_default();
-    marks[&format!("card:cycle:{slot}")].0
+    marks[name].0
 }
 
 /// Click at `at` in a `window`-sized app, then settle a frame.
@@ -4464,7 +4469,7 @@ fn click_at(ctx: &egui::Context, app: &mut FlighthookApp, window: egui::Vec2, at
 }
 
 #[test]
-fn the_card_row_shows_stats_cameras_and_face_impact_and_cycles_on_a_click() {
+fn the_card_row_shows_stats_cameras_and_face_impact_and_cycles_on_a_title_click() {
     use card_row::CardSource::{Camera, Face, Stats};
     let cam = |n: u8| Camera(format!("camera.{n}"));
     // Stats only, with nothing else to show.
@@ -4497,10 +4502,11 @@ fn the_card_row_shows_stats_cameras_and_face_impact_and_cycles_on_a_click() {
         assert!(painted("TOE"), "{window:?}");
         assert_eq!(painted("FACE-ON"), expect.contains(&cam(0)), "{window:?}");
         assert!(!painted("DOWN THE LINE"), "{window:?}");
-        // A click on the second card moves it on to what is not shown.
+        // A click on the second card's title moves it on to what is not
+        // shown.
         let rects = row_cards(&ctx);
         assert_eq!(rects.len(), expect.len());
-        click_at(&ctx, &mut app, window, rects[1].center());
+        click_at(&ctx, &mut app, window, card_title(&ctx, 1).center());
         let after = if expect.len() == 3 {
             vec![Stats, cam(1), Face]
         } else {
@@ -4510,8 +4516,8 @@ fn the_card_row_shows_stats_cameras_and_face_impact_and_cycles_on_a_click() {
         let texts = painted_texts(&shots_frame(&ctx, &mut app, window).shapes);
         let painted = |t: &str| texts.iter().any(|(x, _)| x == t);
         assert_eq!(painted("DOWN THE LINE"), expect.len() == 3, "{window:?}");
-        // A click on the stats card too.
-        click_at(&ctx, &mut app, window, rects[0].center());
+        // A click on the stats card's title too.
+        click_at(&ctx, &mut app, window, card_title(&ctx, 0).center());
         assert_ne!(app.card_row.shown[0], Stats, "{window:?}");
     }
     // A camera that disconnects frees its card.
@@ -4601,11 +4607,51 @@ fn camera_card_app(ctx: &egui::Context) -> FlighthookApp {
 }
 
 #[test]
-fn a_click_on_a_camera_card_with_a_clip_opens_that_camera_alone_in_the_replay() {
+fn a_title_click_cycles_every_row_card_and_opens_no_popup() {
+    use card_row::CardSource::{Camera, Face, Stats};
+    let cam = |n: u8| Camera(format!("camera.{n}"));
     let ctx = egui::Context::default();
     theme::install(&ctx);
     let window = egui::vec2(1600.0, 900.0);
     let mut app = camera_card_app(&ctx);
+    let title = |ctx: &egui::Context, app: &mut FlighthookApp, slot| {
+        click_at(ctx, app, window, card_title(ctx, slot).center());
+        assert!(app.replay.is_none(), "slot {slot}: no replay");
+        assert!(app.face_popup.is_none(), "slot {slot}: no face popup");
+        app.card_row.shown.clone()
+    };
+    // The strip is the card's top `HEAD_H` band, across the whole card.
+    let (card, strip) = (row_cards(&ctx)[1], card_title(&ctx, 1));
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    assert!(near(strip.top(), card.top()) && near(strip.height(), impact::HEAD_H));
+    assert!(near(strip.left(), card.left()) && near(strip.right(), card.right()));
+    // A camera with a clip of the shot, then one without.
+    assert_eq!(title(&ctx, &mut app, 1), [Stats, cam(1), Face]);
+    assert_eq!(title(&ctx, &mut app, 1), [Stats, cam(0), Face]);
+    // Stats.
+    assert_eq!(title(&ctx, &mut app, 0), [cam(1), cam(0), Face]);
+    // Face impact.
+    assert_eq!(title(&ctx, &mut app, 2), [cam(1), cam(0), Stats]);
+}
+
+#[test]
+fn a_camera_card_body_with_a_clip_opens_that_camera_alone_at_its_card_speed() {
+    use flighthook::{CameraSection, ReplaySpeed};
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let window = egui::vec2(1600.0, 900.0);
+    let mut app = camera_card_app(&ctx);
+    let mut saved = app.settings.to_request();
+    saved.replay.speed = ReplaySpeed::Quarter;
+    saved.camera.insert(
+        "0".into(),
+        CameraSection {
+            camera: CameraSection::TEST_PATTERN.into(),
+            card_replay_speed: Some(ReplaySpeed::Eighth),
+            ..Default::default()
+        },
+    );
+    app.settings.load_from(&saved);
     let shown = app.card_row.shown.clone();
     let last = app.shots.len() - 1;
     click_at(&ctx, &mut app, window, row_cards(&ctx)[1].center());
@@ -4614,43 +4660,67 @@ fn a_click_on_a_camera_card_with_a_clip_opens_that_camera_alone_in_the_replay() 
     assert!(replay.cameras().eq(["camera.0"]));
     assert!(replay.wants_swing_of("camera.0"), "its swing events");
     assert_eq!(app.card_row.shown, shown, "the slot did not cycle");
+    // It plays at camera.0's card speed, not the session's.
+    let seq = app.replay_seq;
+    send_sidecars(&mut app, seq, &["camera.0"]);
+    for _ in 0..2 {
+        marked_frame(&ctx, &mut app, Vec::new());
+    }
+    let playback = app.replay.as_ref().unwrap().playback.as_ref();
+    assert_eq!(playback.unwrap().speed, ReplaySpeed::Eighth);
+    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Quarter);
 }
 
 #[test]
-fn the_cycle_icon_cycles_a_camera_card_and_opens_no_replay() {
-    use card_row::CardSource::{Camera, Face, Stats};
-    let ctx = egui::Context::default();
-    theme::install(&ctx);
-    let window = egui::vec2(1600.0, 900.0);
-    let mut app = camera_card_app(&ctx);
-    let (card, icon) = (row_cards(&ctx)[1], cycle_icon(&ctx, 1));
-    // Top-right in the name strip, its height (rounded to the pixel).
-    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
-    assert!(near(icon.right(), card.right()), "{icon:?} in {card:?}");
-    assert!(near(icon.top(), card.top()), "{icon:?} in {card:?}");
-    assert!(near(icon.height(), impact::HEAD_H), "{icon:?}");
-    click_at(&ctx, &mut app, window, icon.center());
-    assert!(app.replay.is_none());
-    assert_eq!(app.card_row.shown, [Stats, Camera("camera.1".into()), Face]);
-}
-
-#[test]
-fn a_click_on_a_camera_card_without_a_clip_cycles_it() {
+fn a_body_click_on_a_camera_card_without_a_clip_or_the_stats_card_does_nothing() {
     use card_row::CardSource::{Camera, Face, Stats};
     let ctx = egui::Context::default();
     theme::install(&ctx);
     let window = egui::vec2(1600.0, 900.0);
     let mut app = camera_card_app(&ctx);
     // Cycled on to camera.1, which has no clip of the shot.
-    click_at(&ctx, &mut app, window, cycle_icon(&ctx, 1).center());
-    assert_eq!(app.card_row.shown, [Stats, Camera("camera.1".into()), Face]);
-    // It shows the icon too.
-    ctx.data_mut(|d| d.remove_temp::<devices::Marks>(egui::Id::NULL));
-    shots_frame(&ctx, &mut app, window);
-    let _ = cycle_icon(&ctx, 1);
-    click_at(&ctx, &mut app, window, row_cards(&ctx)[1].center());
+    click_at(&ctx, &mut app, window, card_title(&ctx, 1).center());
+    let shown = vec![Stats, Camera("camera.1".into()), Face];
+    assert_eq!(app.card_row.shown, shown);
+    for slot in [1, 0] {
+        click_at(&ctx, &mut app, window, row_cards(&ctx)[slot].center());
+        assert!(app.replay.is_none(), "slot {slot}");
+        assert!(app.face_popup.is_none(), "slot {slot}");
+        assert_eq!(app.card_row.shown, shown, "slot {slot}");
+    }
+}
+
+#[test]
+fn a_face_card_body_click_opens_the_face_larger_where_a_dot_picks_its_shot() {
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let window = egui::vec2(1600.0, 900.0);
+    let mut app = camera_card_app(&ctx);
+    let shown = app.card_row.shown.clone();
+    let card = row_cards(&ctx)[2];
+    click_at(&ctx, &mut app, window, card.center());
+    assert_eq!(app.card_row.shown, shown, "the slot did not cycle");
     assert!(app.replay.is_none());
-    assert_eq!(app.card_row.shown, [Stats, Camera("camera.0".into()), Face]);
+    let popup = app.face_popup.clone().expect("the face popup opened");
+    // A modal: the tab keys are not free.
+    assert!(ctx.memory(|m| m.top_modal_layer()).is_some());
+    // Larger, in the card's shape.
+    let rect = marked(&ctx, "face:panel");
+    assert!(rect.width() > 2.0 * card.width(), "{rect:?} vs {card:?}");
+    let (a, b) = (rect.aspect_ratio(), card.aspect_ratio());
+    assert!((a - b).abs() < 0.01, "{a} vs {b}");
+    // A dot picks its shot; the popup stays open and follows it.
+    let dot = &popup.panel.dots[0];
+    #[allow(clippy::cast_possible_truncation)]
+    let at = impact::view(rect, &popup.panel).to_screen(dot.lat as f32, dot.vert as f32);
+    click_at(&ctx, &mut app, window, at);
+    assert_eq!(app.shown_index(), Some(dot.index));
+    let open = app.face_popup.as_ref().expect("still open");
+    assert_eq!(open.panel.shown.map(|(i, _, _)| i), Some(dot.index));
+    // Close closes it.
+    click_at(&ctx, &mut app, window, marked(&ctx, "face:close").center());
+    assert!(app.face_popup.is_none());
+    assert_eq!(app.shown_index(), Some(dot.index));
 }
 
 #[test]
@@ -4759,7 +4829,7 @@ fn camera_cards_drop_their_clips_while_the_row_is_hidden() {
     assert_eq!(app.card_row.shown, [Stats, cam(0), Face]);
     assert_eq!(clips(&app), ["camera.0"]);
     // Cycling camera.0's card on to camera.1 drops camera.0's clip.
-    click_at(&ctx, &mut app, big, cycle_icon(&ctx, 1).center());
+    click_at(&ctx, &mut app, big, card_title(&ctx, 1).center());
     assert_eq!(app.card_row.shown, [Stats, cam(1), Face]);
     assert_eq!(clips(&app), ["camera.1"]);
     // A smaller window: two cards, face impact kept rightmost, and the

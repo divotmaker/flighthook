@@ -228,6 +228,8 @@ pub struct FlighthookApp {
     pub(crate) card_live: HashSet<String>,
     /// The open replay view.
     pub(crate) replay: Option<crate::panels::replay::ReplayView>,
+    /// The open face popup (none while the replay view is open).
+    pub(crate) face_popup: Option<crate::panels::impact::FacePopup>,
     /// Number of the last replay or camera card clip opened: replies for
     /// another are dropped.
     pub(crate) replay_seq: u64,
@@ -392,6 +394,7 @@ impl FlighthookApp {
             camera_list: CameraList::default(),
             card_live: HashSet::new(),
             replay: None,
+            face_popup: None,
             replay_seq: 0,
             card_row: crate::panels::card_row::CardRow::default(),
             card_clips: HashMap::new(),
@@ -692,6 +695,7 @@ impl FlighthookApp {
         self.dispersion_scene = Cached::default();
         self.confirm_clear = false;
         self.replay = None;
+        self.face_popup = None;
         self.shot_player = None;
         self.card_row.clear();
         self.card_clips.clear();

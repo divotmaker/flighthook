@@ -336,6 +336,9 @@ pub(crate) struct ReplayView {
     start_before_impact_s: f64,
     /// The speed it opens at.
     speed: ReplaySpeed,
+    /// The camera whose card in the Cards view opened it, with that
+    /// camera's clip alone: it opens at the card's speed.
+    card: Option<String>,
     pub(crate) playback: Option<Playback>,
     autoplay: Autoplay,
     /// Decoded frames by (camera, frame).
@@ -388,6 +391,7 @@ impl ReplayView {
             cameras,
             start_before_impact_s,
             speed: ReplaySpeed::Full,
+            card: None,
             playback: None,
             autoplay: Autoplay::Waiting { since: None },
             textures: Lru::new(if small { TEXTURES_SMALL } else { TEXTURES }),
@@ -452,7 +456,17 @@ impl ReplayView {
     /// The same view, playing camera `camera`'s clip only.
     fn only(mut self, camera: &str) -> Self {
         self.cameras.retain(|c| c.video.camera == camera);
+        self.card = Some(camera.to_owned());
         self
+    }
+
+    /// The speed it opens at under `settings`: the card replay speed of
+    /// the camera whose card opened it, else the session speed.
+    fn open_speed(&self, settings: &crate::panels::settings::SettingsForm) -> ReplaySpeed {
+        self.card.as_deref().map_or_else(
+            || settings.replay_speed(),
+            |camera| settings.card_replay_speed(camera),
+        )
     }
 
     /// The swing events its clips' reports found, for the scrubber: none
@@ -1196,14 +1210,17 @@ impl FlighthookApp {
     pub(crate) fn open_replay(&mut self, ctx: &egui::Context, i: usize) {
         if let Some(view) = self.new_player(ctx, i, None) {
             self.replay = Some(view.with_swing_events());
+            self.face_popup = None;
         }
     }
 
-    /// Open the replay of shot row `i` with camera `camera`'s clip only;
-    /// nothing when the shot has no clip of it.
+    /// Open the replay of shot row `i` with camera `camera`'s clip only,
+    /// at that camera's card replay speed; nothing when the shot has no
+    /// clip of it.
     pub(crate) fn open_replay_of(&mut self, ctx: &egui::Context, i: usize, camera: &str) {
         if let Some(view) = self.new_player(ctx, i, Some(camera)) {
             self.replay = Some(view.with_swing_events());
+            self.face_popup = None;
         }
     }
 
@@ -1238,7 +1255,7 @@ impl FlighthookApp {
         if let Some(camera) = only {
             view = view.only(camera);
         }
-        view.set_speed(self.settings.replay_speed());
+        view.set_speed(view.open_speed(&self.settings));
         // A shot without its own hand takes the game's, as elsewhere.
         if shot.handed.is_none()
             && let Some(hand) = self.handed
@@ -1272,7 +1289,7 @@ impl FlighthookApp {
             return;
         };
         view.set_rotations(|v| settings.saved_rotation(&v.camera).unwrap_or(v.rotation));
-        view.set_speed(settings.replay_speed());
+        view.set_speed(view.open_speed(settings));
         let timeline = view.prepare(ctx, &self.pending, true, mode);
 
         // As wide as the screen allows, unless the pictures would be taller
@@ -1900,11 +1917,10 @@ pub(crate) fn paint_camera_card(
     }
     let painter = ui.painter();
     impact::paint_card(painter, rect);
-    // Short of the cycle icon at the strip's right end.
     let label = impact::label_galley(
         painter,
         name,
-        rect.width() - 2.0 * impact::PAD - impact::HEAD_H,
+        rect.width() - 2.0 * impact::PAD,
         theme::TEXT_MUTED,
     );
     painter.galley(
