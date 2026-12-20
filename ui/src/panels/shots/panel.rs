@@ -1147,6 +1147,7 @@ impl FlighthookApp {
         let mut header = HeaderClick::default();
         let mut picked_shot = None;
         let mut cycled = None;
+        let mut opened = None;
         ui.scope(|ui| {
             ui.spacing_mut().scroll = scroll;
             egui::ScrollArea::vertical()
@@ -1194,7 +1195,16 @@ impl FlighthookApp {
                                 }
                                 CardSource::Camera(id) => {
                                     self.camera_card(ui, rect, id);
-                                    row_card_clicked(ui, rect, slot)
+                                    let has_clip =
+                                        self.shots[i].video.iter().any(|v| v.camera == *id);
+                                    match camera_card_clicked(ui, rect, slot, has_clip) {
+                                        Some(CameraCardClick::Cycle) => true,
+                                        Some(CameraCardClick::Open) => {
+                                            opened = Some(id.clone());
+                                            false
+                                        }
+                                        None => false,
+                                    }
                                 }
                                 CardSource::Face => match face_panel
                                     .as_ref()
@@ -1269,6 +1279,9 @@ impl FlighthookApp {
         }
         if let Some(slot) = cycled {
             self.card_row.click(&sources, slot);
+        }
+        if let Some(camera) = opened {
+            self.open_replay_of(ui.ctx(), i, &camera);
         }
     }
 

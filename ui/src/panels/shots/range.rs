@@ -1034,3 +1034,46 @@ pub(super) fn row_card_clicked(ui: &egui::Ui, rect: egui::Rect, slot: usize) -> 
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
 }
+
+/// What a click on a camera card in the row asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CameraCardClick {
+    /// Show something else in the slot.
+    Cycle,
+    /// Open the card's clip larger, in the replay.
+    Open,
+}
+
+/// The click on the camera card at `rect` (slot `slot`), with the cycle
+/// icon drawn in its name strip, top-right: on the icon it cycles the
+/// slot; anywhere else it opens the card's clip when it has one
+/// (`has_clip`), else it cycles.
+pub(super) fn camera_card_clicked(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    slot: usize,
+    has_clip: bool,
+) -> Option<CameraCardClick> {
+    let body = row_card_clicked(ui, rect, slot);
+    let at = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - impact::HEAD_H, rect.top()),
+        egui::vec2(impact::HEAD_H, impact::HEAD_H),
+    );
+    let cycle = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            theme::icon(ui, theme::Icon::Sync, impact::HEAD_H, theme::ACCENT, true)
+        })
+        .inner;
+    devices::mark(ui, || format!("card:cycle:{slot}"), &cycle);
+    if cycle.clicked() {
+        Some(CameraCardClick::Cycle)
+    } else if body {
+        Some(if has_clip {
+            CameraCardClick::Open
+        } else {
+            CameraCardClick::Cycle
+        })
+    } else {
+        None
+    }
+}

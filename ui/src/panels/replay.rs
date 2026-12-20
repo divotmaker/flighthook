@@ -269,8 +269,8 @@ impl SwingClip {
     /// The request to send for a clip whose swing analysis is done
     /// (`ready`): once; then, once its report is in, its grades for
     /// `grades_key` (the settings they depend on), again when the key
-    /// changes.
-    fn due(&mut self, camera: &str, ready: bool, grades_key: &str) -> Option<Fetch> {
+    /// changes; no grades without a key.
+    fn due(&mut self, camera: &str, ready: bool, grades_key: Option<&str>) -> Option<Fetch> {
         if !ready {
             return None;
         }
@@ -278,7 +278,10 @@ impl SwingClip {
             self.requested = true;
             return Some(Fetch::Swing(camera.to_owned()));
         }
-        if self.report.is_some() && self.graded_for.as_deref() != Some(grades_key) {
+        if let Some(grades_key) = grades_key
+            && self.report.is_some()
+            && self.graded_for.as_deref() != Some(grades_key)
+        {
             self.graded_for = Some(grades_key.to_owned());
             return Some(Fetch::Grades(camera.to_owned()));
         }
@@ -341,8 +344,11 @@ pub(crate) struct ReplayView {
     last_time: Option<f64>,
     /// The golfer's hand, for the skeleton's lead side.
     pub(crate) hand: crate::types::Handedness,
-    /// The clips' swing analyses are fetched too (the inline player).
+    /// The clips' swing analyses are fetched too, for the scrubber's
+    /// event markers.
     swing: bool,
+    /// Their grades are fetched too (the inline player's swing tiles).
+    grades: bool,
     /// When body tracking runs: nothing is fetched or asked for while it
     /// is off.
     mode: BodyTrackingMode,
@@ -388,6 +394,7 @@ impl ReplayView {
             last_time: None,
             hand: shot.handed.unwrap_or(crate::types::Handedness::Right),
             swing: false,
+            grades: false,
             mode: BodyTrackingMode::default(),
             grades_key: String::new(),
         }
@@ -427,9 +434,24 @@ impl ReplayView {
         }
     }
 
-    /// The same view, fetching each clip's swing analysis once it is done.
+    /// The same view, fetching each clip's swing analysis once it is done,
+    /// and its grades.
     pub(crate) fn with_swing(mut self) -> Self {
         self.swing = true;
+        self.grades = true;
+        self
+    }
+
+    /// The same view, fetching each clip's swing analysis once it is done,
+    /// for the scrubber's event markers only.
+    pub(crate) fn with_swing_events(mut self) -> Self {
+        self.swing = true;
+        self
+    }
+
+    /// The same view, playing camera `camera`'s clip only.
+    fn only(mut self, camera: &str) -> Self {
+        self.cameras.retain(|c| c.video.camera == camera);
         self
     }
 
@@ -692,10 +714,11 @@ impl ReplayView {
             }
             due.extend(cam.pose.due(&cam.video.camera, cam.video.pose));
             if self.swing {
-                due.extend(
-                    cam.swing
-                        .due(&cam.video.camera, cam.video.swing, &self.grades_key),
-                );
+                due.extend(cam.swing.due(
+                    &cam.video.camera,
+                    cam.video.swing,
+                    self.grades.then_some(self.grades_key.as_str()),
+                ));
             }
         }
         due
@@ -1171,17 +1194,33 @@ pub(crate) const PLAYER_GAP: f32 = 12.0;
 impl FlighthookApp {
     /// Open the replay of shot row `i`.
     pub(crate) fn open_replay(&mut self, ctx: &egui::Context, i: usize) {
-        let Some(view) = self.new_player(ctx, i) else {
-            return;
-        };
-        self.replay = Some(view);
+        if let Some(view) = self.new_player(ctx, i, None) {
+            self.replay = Some(view.with_swing_events());
+        }
     }
 
-    /// A player of shot row `i`'s clips, numbered afresh; `None` when it
-    /// has none.
-    fn new_player(&mut self, ctx: &egui::Context, i: usize) -> Option<ReplayView> {
+    /// Open the replay of shot row `i` with camera `camera`'s clip only;
+    /// nothing when the shot has no clip of it.
+    pub(crate) fn open_replay_of(&mut self, ctx: &egui::Context, i: usize, camera: &str) {
+        if let Some(view) = self.new_player(ctx, i, Some(camera)) {
+            self.replay = Some(view.with_swing_events());
+        }
+    }
+
+    /// A player of shot row `i`'s clips (camera `only`'s alone, when
+    /// given), numbered afresh; `None` when it has none.
+    fn new_player(
+        &mut self,
+        ctx: &egui::Context,
+        i: usize,
+        only: Option<&str>,
+    ) -> Option<ReplayView> {
         let shot = self.shots.get(i)?;
-        if shot.video.is_empty() {
+        if !shot
+            .video
+            .iter()
+            .any(|v| only.is_none_or(|camera| v.camera == camera))
+        {
             return None;
         }
         self.replay_seq += 1;
@@ -1196,6 +1235,9 @@ impl FlighthookApp {
         let small = ctx.content_rect().width() < SMALL_SCREEN;
         let start = self.settings.replay.start_before_impact_s();
         let mut view = ReplayView::new(self.replay_seq, shot, name, small, start);
+        if let Some(camera) = only {
+            view = view.only(camera);
+        }
         view.set_speed(self.settings.replay_speed());
         // A shot without its own hand takes the game's, as elsewhere.
         if shot.handed.is_none()
@@ -1305,7 +1347,7 @@ impl FlighthookApp {
             }
             return;
         }
-        self.shot_player = self.new_player(ctx, i).map(ReplayView::with_swing);
+        self.shot_player = self.new_player(ctx, i, None).map(ReplayView::with_swing);
     }
 
     /// The inline player in `ui`: the shot's clips side by side, each
@@ -1843,8 +1885,9 @@ pub(crate) fn card_body(rect: egui::Rect) -> egui::Rect {
     )
 }
 
-/// Paint a camera card at `rect`: `name` in its top-left, and the picture
-/// `tex`, turned clockwise by `rotation` degrees, filling the body under it.
+/// Paint a camera card at `rect`: `name` in its top-left, short of the
+/// cycle icon at the right, and the picture `tex`, turned clockwise by
+/// `rotation` degrees, filling the body under it.
 pub(crate) fn paint_camera_card(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -1857,10 +1900,11 @@ pub(crate) fn paint_camera_card(
     }
     let painter = ui.painter();
     impact::paint_card(painter, rect);
+    // Short of the cycle icon at the strip's right end.
     let label = impact::label_galley(
         painter,
         name,
-        rect.width() - 2.0 * impact::PAD,
+        rect.width() - 2.0 * impact::PAD - impact::HEAD_H,
         theme::TEXT_MUTED,
     );
     painter.galley(

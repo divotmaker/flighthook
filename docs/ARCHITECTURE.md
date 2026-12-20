@@ -2444,7 +2444,9 @@ the tab as not shown, so a tab on screen turns Live on.
   swing. Markers under 6 px apart share one hover (the names, in swing order)
   and one click (which seeks to the first); hover shows the event name, a
   click seeks there (marks `<prefix>:event:<name>`, lower case, `+` between
-  merged names). The replay modal fetches no reports and so shows none.
+  merged names). The replay modal fetches the reports too
+  (`ReplayView::with_swing_events`) and marks the events the same way; it
+  fetches no grades and shows no swing tiles.
   It holds its clock and fetches nothing while the replay modal is open.
   Under the columns, the swing analysis, fetched once per clip when
   `video[].swing` is set or `shot_swing` arrives: one row of tempo tiles
@@ -3816,7 +3818,7 @@ holds `Cards | Table` and, in Table, the "italic = simulated" legend.
   SET 2 · DR · 4 ----  CARRY 148 [|○●]    217   |CARRY..4| |        | | '--'   |
                        LATERAL L [=○|●]     R   |LATERAL | |        | |TOE  mm |
                        (cards: stats, cameras,  +--------+ +--------+ +--------+
-                        face impact; up to 3, click to cycle)
+                        face impact; up to 3, click or icon cycles)
   [#40      ]          BALL --------  FLIGHT --------------  CLUB ----------------------
   (list scrolls)       [Direction]    [Apex]    [Offline]    [Club speed] [Smash] [Path]
   ------------------   [Sidespin]     [Descent] [Roll]       [AoA]        [Face]  [Loft]
@@ -4191,8 +4193,9 @@ Stats, face impact is the rightmost, and cameras fill the cards between in
 order. The first time face impact is available in the session (and again
 after Clear history) it takes the rightmost card, as a new card when one
 fits, else in place of what was there; after that the user's choices stand.
-A click on a card (except on a face impact dot, which selects its shot)
-moves it on to the next source in cycle order that no other card shows,
+A click on a card (except on a face impact dot, which selects its shot, and
+on a camera card with a clip of the shown shot, which opens its replay; see
+the camera card below) moves it on to the next source in cycle order that no other card shows,
 wrapping round, and does nothing when every source is on screen; the cursor
 is a pointer over the cards, with no hover text. A camera that disconnects
 frees its card (it takes the first source not on screen other than face
@@ -4258,8 +4261,13 @@ and the replay view of the shown shot drop every card's clip, and the cards
 fetch and decode again when the row returns. While it plays a card asks for
 a repaint when its next kept frame is due at its speed (`request_repaint_after`), never sooner
 than 1/60 s, so a faster camera skips frames to keep its time; it asks none
-while the replay view is open. A click cycles the card; the shot header's
-Replay chip opens the replay. With `[replay] shot_cards` false in the saved
+while the replay view is open. The card's name strip ends in a cycle icon
+(`theme::Icon::Sync`, `impact::HEAD_H` square, top-right; the name is laid
+out short of it): a click on it cycles the card
+(`shots::range::camera_card_clicked`). A click anywhere else on a card with a
+clip of the shown shot opens the replay view with that camera alone
+(`FlighthookApp::open_replay_of`), the same modal as the shot header's Replay
+chip (`open_replay`); on a card without one it cycles the card. With `[replay] shot_cards` false in the saved
 settings (`SettingsForm::shot_cards_enabled`, true until they load) the row's
 sources hold no cameras, so it lays out as with no camera connected, and
 `drop_hidden_card_clips` drops every card's clip; recording, the Cameras tab

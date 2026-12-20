@@ -351,9 +351,10 @@ impl FlighthookApp {
         if crate::types::mark_swing(&mut self.shots, keys, camera) {
             self.shots_rev += 1;
         }
-        if let Some(player) = self
-            .shot_player
-            .as_mut()
+        // The open players mark its events once they have the report.
+        for player in [&mut self.replay, &mut self.shot_player]
+            .into_iter()
+            .flatten()
             .filter(|r| keys.iter().any(|k| k.shot_id == r.shot_id()))
         {
             player.swing_ready(camera);

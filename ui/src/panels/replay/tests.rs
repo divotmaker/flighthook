@@ -58,7 +58,7 @@ fn sidecar(view: &ReplayView, camera: &str, t: &Track) -> ReplayReply {
 }
 
 #[test]
-fn the_inline_player_fetches_each_swing_analysis_once_and_the_modal_none() {
+fn a_view_with_swing_fetches_each_swing_analysis_once_and_one_without_none() {
     let swings = |due: &[Fetch]| {
         due.iter()
             .filter_map(|f| match f {
@@ -69,11 +69,11 @@ fn the_inline_player_fetches_each_swing_analysis_once_and_the_modal_none() {
     };
     let mut row = shot(&["camera.0", "camera.1"]);
     row.video[0].swing = true;
-    let mut modal = ReplayView::new(1, &row, str::to_owned, false, 0.2);
-    modal.mode = BodyTrackingMode::Historical;
-    assert!(swings(&modal.due()).is_empty(), "the modal shows none");
-    modal.swing_ready("camera.1");
-    assert!(swings(&modal.due()).is_empty());
+    let mut bare = ReplayView::new(1, &row, str::to_owned, false, 0.2);
+    bare.mode = BodyTrackingMode::Historical;
+    assert!(swings(&bare.due()).is_empty(), "without swing, none");
+    bare.swing_ready("camera.1");
+    assert!(swings(&bare.due()).is_empty());
     let mut inline = ReplayView::new(2, &row, str::to_owned, false, 0.2).with_swing();
     inline.mode = BodyTrackingMode::Historical;
     assert_eq!(
@@ -1663,4 +1663,63 @@ fn a_download_icon_follows_each_camera_title_and_opens_the_clip() {
         })
         .collect();
     assert_eq!(opened, [net::clip_url("s1", "camera.0", "avi")]);
+}
+
+/// The replay from the Replay button (every camera) and the one from a
+/// camera card (that camera alone) both fetch their clips' swing reports
+/// and mark the swing events on the scrubber, none while body tracking is
+/// off; neither fetches the grades.
+#[test]
+fn both_replays_fetch_the_swing_reports_and_mark_the_events_while_tracking_is_on() {
+    let ctx = egui::Context::default();
+    let mut app = FlighthookApp::with_pending(net::new_pending());
+    let mut row = shot(&["camera.0", "camera.1"]);
+    for video in &mut row.video {
+        video.pose = true;
+        video.swing = true;
+    }
+    app.shots = vec![row];
+    // The Replay button, then camera.1's card.
+    for only in [None, Some("camera.1")] {
+        app.replay = None;
+        let cameras: &[&str] = match only {
+            None => {
+                app.open_replay(&ctx, 0);
+                &["camera.0", "camera.1"]
+            }
+            Some(camera) => {
+                app.open_replay_of(&ctx, 0, camera);
+                &["camera.1"]
+            }
+        };
+        let view = app.replay.as_mut().expect("opened");
+        assert!(view.cameras().eq(cameras.iter().copied()));
+        view.mode = BodyTrackingMode::Historical;
+        let due = view.due();
+        let swings: Vec<&str> = due
+            .iter()
+            .filter_map(|f| match f {
+                Fetch::Swing(c) => Some(c.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(swings, cameras);
+        for &camera in cameras {
+            assert!(view.wants_swing_of(camera), "{camera}");
+            let reply = sidecar(view, camera, &track(1000, 10, 100, 50));
+            view.reply(reply);
+            view.reply(ReplayReply::Swing {
+                replay: view.seq,
+                camera: camera.to_owned(),
+                result: Ok(swing_report(&[("address", 100), ("top", 500)], "refined")),
+            });
+        }
+        assert_eq!(names(&view.swing_markers()), ["Address", "Top"]);
+        assert!(
+            !view.due().iter().any(|f| matches!(f, Fetch::Grades(_))),
+            "markers only"
+        );
+        view.mode = BodyTrackingMode::Off;
+        assert!(view.swing_markers().is_empty());
+    }
 }

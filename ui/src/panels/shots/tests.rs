@@ -4428,6 +4428,14 @@ fn row_cards(ctx: &egui::Context) -> Vec<egui::Rect> {
         .unwrap_or_default()
 }
 
+/// The cycle icon of the card in row slot `slot`, as last painted.
+fn cycle_icon(ctx: &egui::Context, slot: usize) -> egui::Rect {
+    let marks = ctx
+        .data(|d| d.get_temp::<devices::Marks>(egui::Id::NULL))
+        .unwrap_or_default();
+    marks[&format!("card:cycle:{slot}")].0
+}
+
 /// Click at `at` in a `window`-sized app, then settle a frame.
 fn click_at(ctx: &egui::Context, app: &mut FlighthookApp, window: egui::Vec2, at: egui::Pos2) {
     use egui::{Event, Modifiers, PointerButton};
@@ -4574,6 +4582,77 @@ fn a_camera_card_plays_the_shown_shots_clip_only_when_it_has_one() {
     assert!(app.card_clips.is_empty());
 }
 
+/// The card row of an app with two cameras and face impact at 1600x900,
+/// settled: Stats, camera.0, Face. The last shot has a clip of camera.0
+/// alone, analyzed for swings.
+fn camera_card_app(ctx: &egui::Context) -> FlighthookApp {
+    use card_row::CardSource::{Camera, Face, Stats};
+    let mut app = with_cameras(impact_app());
+    let last = app.shots.len() - 1;
+    let mut video = clip("camera.0");
+    video.swing = true;
+    app.shots[last].video = vec![video];
+    app.shots_rev += 1;
+    for _ in 0..3 {
+        shots_frame(ctx, &mut app, egui::vec2(1600.0, 900.0));
+    }
+    assert_eq!(app.card_row.shown, [Stats, Camera("camera.0".into()), Face]);
+    app
+}
+
+#[test]
+fn a_click_on_a_camera_card_with_a_clip_opens_that_camera_alone_in_the_replay() {
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let window = egui::vec2(1600.0, 900.0);
+    let mut app = camera_card_app(&ctx);
+    let shown = app.card_row.shown.clone();
+    let last = app.shots.len() - 1;
+    click_at(&ctx, &mut app, window, row_cards(&ctx)[1].center());
+    let replay = app.replay.as_ref().expect("the replay opened");
+    assert_eq!(replay.shot_id(), app.shots[last].shot_id);
+    assert!(replay.cameras().eq(["camera.0"]));
+    assert!(replay.wants_swing_of("camera.0"), "its swing events");
+    assert_eq!(app.card_row.shown, shown, "the slot did not cycle");
+}
+
+#[test]
+fn the_cycle_icon_cycles_a_camera_card_and_opens_no_replay() {
+    use card_row::CardSource::{Camera, Face, Stats};
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let window = egui::vec2(1600.0, 900.0);
+    let mut app = camera_card_app(&ctx);
+    let (card, icon) = (row_cards(&ctx)[1], cycle_icon(&ctx, 1));
+    // Top-right in the name strip, its height (rounded to the pixel).
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    assert!(near(icon.right(), card.right()), "{icon:?} in {card:?}");
+    assert!(near(icon.top(), card.top()), "{icon:?} in {card:?}");
+    assert!(near(icon.height(), impact::HEAD_H), "{icon:?}");
+    click_at(&ctx, &mut app, window, icon.center());
+    assert!(app.replay.is_none());
+    assert_eq!(app.card_row.shown, [Stats, Camera("camera.1".into()), Face]);
+}
+
+#[test]
+fn a_click_on_a_camera_card_without_a_clip_cycles_it() {
+    use card_row::CardSource::{Camera, Face, Stats};
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let window = egui::vec2(1600.0, 900.0);
+    let mut app = camera_card_app(&ctx);
+    // Cycled on to camera.1, which has no clip of the shot.
+    click_at(&ctx, &mut app, window, cycle_icon(&ctx, 1).center());
+    assert_eq!(app.card_row.shown, [Stats, Camera("camera.1".into()), Face]);
+    // It shows the icon too.
+    ctx.data_mut(|d| d.remove_temp::<devices::Marks>(egui::Id::NULL));
+    shots_frame(&ctx, &mut app, window);
+    let _ = cycle_icon(&ctx, 1);
+    click_at(&ctx, &mut app, window, row_cards(&ctx)[1].center());
+    assert!(app.replay.is_none());
+    assert_eq!(app.card_row.shown, [Stats, Camera("camera.0".into()), Face]);
+}
+
 #[test]
 fn the_shot_cards_setting_shows_or_drops_the_camera_cards() {
     use card_row::CardSource::{Camera, Stats};
@@ -4680,8 +4759,7 @@ fn camera_cards_drop_their_clips_while_the_row_is_hidden() {
     assert_eq!(app.card_row.shown, [Stats, cam(0), Face]);
     assert_eq!(clips(&app), ["camera.0"]);
     // Cycling camera.0's card on to camera.1 drops camera.0's clip.
-    let rects = row_cards(&ctx);
-    click_at(&ctx, &mut app, big, rects[1].center());
+    click_at(&ctx, &mut app, big, cycle_icon(&ctx, 1).center());
     assert_eq!(app.card_row.shown, [Stats, cam(1), Face]);
     assert_eq!(clips(&app), ["camera.1"]);
     // A smaller window: two cards, face impact kept rightmost, and the

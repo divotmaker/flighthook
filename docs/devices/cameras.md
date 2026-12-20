@@ -174,7 +174,9 @@ tab's player, is the speed every later replay opens at, until the app or
 browser page is opened again; it is not saved. A replay opens 2 s before the estimated impact
 (`start_before_impact_s`, 0 to 10 s on the Replay card): a backswing and
 downswing take 1.2 to 1.5 s, with a buffer. A green line on the scrubber
-marks that point. **Loop** is on by default: playback that reaches the end of
+marks that point. With body tracking on, the scrubber also marks the swing
+events the swing analysis found (see [Swing analysis](#swing-analysis)).
+**Loop** is on by default: playback that reaches the end of
 the clip goes on from the start point. With Loop off it stops at the end, and
 play restarts from the start point; drag the scrubber to reach the start of
 the clip. Each camera has a download icon next to its name for its clip.
@@ -183,8 +185,10 @@ The **Cameras** tab plays the shot's clips too, in the page rather than over
 it (see [Cameras tab](#cameras-tab)).
 
 In the Cards view, each connected camera can also have a card beside the
-range bars, when the window has room (click a card to cycle what it shows).
-It loops the shown shot's clip from that camera, cropped to fill the
+range bars, when the window has room. A click on a camera card opens its
+clip larger in the replay, with only that camera. The cycle icon at the right
+of the card's name strip cycles what the card shows; a camera card without a
+clip of the shown shot cycles on a click anywhere. It loops the shown shot's clip from that camera, cropped to fill the
 card, from the same start point to the end of the clip. It plays at the
 camera's **Card replay speed** on its camera card; at **Default** it plays at the
 speed a replay would open at now (the Replay card's **Replay speed**, or the
