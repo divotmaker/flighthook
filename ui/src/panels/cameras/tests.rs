@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::panels::devices::Marks;
-use crate::panels::settings::SettingsForm;
+use crate::panels::settings::{PlayerView, SettingsForm};
 use crate::types::{
     ActorStatus, ActorStatusResponse, CameraPosition, FlighthookConfig, ShotKey, ShotRow, ShotVideo,
 };
@@ -2361,7 +2361,11 @@ fn the_old_body_tracking_keys_change_nothing_on_the_cameras_pane() {
         assert!(app.tuning.sent.is_empty(), "live {live}");
         assert!(!app.settings.global_dirty, "live {live}");
         assert_eq!(app.settings.body_tracking.to_section(), Some(saved.clone()));
-        assert!(app.pose_draw(Handedness::Right).overlay, "live {live}");
+        assert!(
+            app.pose_draw(&PlayerView::Cameras, Handedness::Right)
+                .overlay,
+            "live {live}"
+        );
     }
 }
 
@@ -2414,11 +2418,19 @@ fn show_skeleton_off_hides_the_skeleton_in_the_player_and_the_replay() {
     for mode in [BodyTrackingMode::Historical, BodyTrackingMode::Live] {
         set_mode(&mut app, mode);
         screen.frame(&mut app, Vec::new());
-        assert!(app.pose_draw(Handedness::Right).overlay, "{mode:?}");
+        assert!(
+            app.pose_draw(&PlayerView::Cameras, Handedness::Right)
+                .overlay,
+            "{mode:?}"
+        );
         set_show_skeleton(&mut app, false);
         let marks = screen.frame(&mut app, Vec::new());
         assert!(marks.contains_key("player:picture:camera.0"), "{mode:?}");
-        assert!(!app.pose_draw(Handedness::Right).overlay, "{mode:?}");
+        assert!(
+            !app.pose_draw(&PlayerView::Cameras, Handedness::Right)
+                .overlay,
+            "{mode:?}"
+        );
         set_show_skeleton(&mut app, true);
     }
 }
@@ -2446,12 +2458,18 @@ fn off_shows_no_skeleton_or_swing_data_and_asks_for_no_tracking() {
         "the clip plays"
     );
     assert!(!marks.contains_key("swing:camera.0"));
-    assert!(!app.pose_draw(Handedness::Right).overlay);
+    assert!(
+        !app.pose_draw(&PlayerView::Cameras, Handedness::Right)
+            .overlay
+    );
     // Historical: the same report shows, the skeleton is drawn.
     set_mode(&mut app, BodyTrackingMode::Historical);
     let marks = screen.frame(&mut app, Vec::new());
     assert!(marks.contains_key("swing:camera.0"));
-    assert!(app.pose_draw(Handedness::Right).overlay);
+    assert!(
+        app.pose_draw(&PlayerView::Cameras, Handedness::Right)
+            .overlay
+    );
     let player = app.shot_player.as_ref().expect("the inline player");
     assert!(player.asked_to_track("camera.1"));
     assert!(!player.asked_to_track("camera.0"), "tracked already");
@@ -2504,7 +2522,11 @@ fn a_swing_done_later_is_fetched_by_the_player() {
 /// Hand camera `camera`'s clip sidecar (a 1280×720 clip, 5 s at 60 fps)
 /// to the inline player.
 fn give_sidecar(app: &mut FlighthookApp, camera: &str) {
-    let player = app.shot_player.as_mut().expect("a player");
+    give_sidecar_to(app.shot_player.as_mut().expect("a player"), camera);
+}
+
+/// Give `player` camera `camera`'s sidecar, as [`give_sidecar`].
+fn give_sidecar_to(player: &mut crate::panels::replay::ReplayView, camera: &str) {
     let frames: Vec<serde_json::Value> = (0..300u64)
         .map(
             |i| serde_json::json!({"t_ns": i * 16_666_667, "offset": 4096 + i * 1000, "len": 1000}),
@@ -3802,4 +3824,96 @@ fn the_panes_scrubber_marks_the_swing_events_once_reports_are_in() {
         let rect = marks[&format!("player:event:{name}")].0;
         assert!(rect.intersects(scrubber), "{name}");
     }
+}
+
+/// The inline player of a Cameras pane shot with its clip in, and the
+/// replay popup of it open over it, with its clip in too.
+fn app_with_both_players(screen: &Screen) -> FlighthookApp {
+    let mut app = app(&[0], true);
+    app.shots = vec![shot_row(1, &["camera.0"])];
+    app.shots_rev += 1;
+    app.set_shots_pane(ShotsPane::Cameras);
+    screen.frame(&mut app, Vec::new());
+    give_sidecar(&mut app, "camera.0");
+    let marks = screen.frame(&mut app, Vec::new());
+    screen.click(&mut app, marks["replay"].0.center());
+    give_sidecar_to(app.replay.as_mut().expect("the replay"), "camera.0");
+    app
+}
+
+#[test]
+fn the_skeleton_pill_shows_in_every_player_only_while_body_tracking_is_on() {
+    let screen = Screen::new();
+    let mut app = app_with_both_players(&screen);
+    for mode in [
+        BodyTrackingMode::Off,
+        BodyTrackingMode::Historical,
+        BodyTrackingMode::Live,
+        BodyTrackingMode::Off,
+    ] {
+        set_mode(&mut app, mode);
+        screen.frame(&mut app, Vec::new());
+        let marks = screen.frame(&mut app, Vec::new());
+        for player in ["player", "replay"] {
+            assert!(marks.contains_key(&format!("{player}:loop")), "{mode:?}");
+            assert_eq!(
+                marks.contains_key(&format!("{player}:skeleton")),
+                mode.is_on(),
+                "{player} {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn turning_the_skeleton_off_in_one_player_stops_its_overlay_only() {
+    let screen = Screen::new();
+    let mut app = app_with_both_players(&screen);
+    set_mode(&mut app, BodyTrackingMode::Live);
+    let drawn =
+        |app: &FlighthookApp, view: PlayerView| app.pose_draw(&view, Handedness::Right).overlay;
+    let card = PlayerView::Card("camera.0".into());
+    screen.frame(&mut app, Vec::new());
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(drawn(&app, PlayerView::Replay) && drawn(&app, PlayerView::Cameras));
+    // Off in the replay popup: its overlay stops, the others' don't.
+    let marks = screen.click(&mut app, marks["replay:skeleton"].0.center());
+    assert!(!app.settings.player(&PlayerView::Replay).skeleton);
+    assert!(!drawn(&app, PlayerView::Replay));
+    assert!(drawn(&app, PlayerView::Cameras), "the inline player");
+    assert!(drawn(&app, card.clone()), "the camera card's popup");
+    assert!(!app.settings.global_dirty, "not saved");
+    assert!(app.settings.saved_body_tracking().show_skeleton);
+    // On again.
+    screen.click(&mut app, marks["replay:skeleton"].0.center());
+    assert!(drawn(&app, PlayerView::Replay));
+    // Off in the inline player: the replay popup's stays on.
+    app.replay = None;
+    screen.frame(&mut app, Vec::new());
+    let marks = screen.frame(&mut app, Vec::new());
+    screen.click(&mut app, marks["player:skeleton"].0.center());
+    assert!(!drawn(&app, PlayerView::Cameras));
+    assert!(drawn(&app, PlayerView::Replay) && drawn(&app, card));
+
+    // The Live view follows the saved `show_skeleton` alone.
+    app.select_live();
+    screen.frame(&mut app, Vec::new());
+    let id = app.live["camera.0"].id;
+    app.live_replies(
+        vec![(
+            id,
+            LiveReply::Frame {
+                seq: 1,
+                jpeg: frame_jpeg(),
+                pose: Some(pose(5.0)),
+                state: PoseState {
+                    state: "ready".into(),
+                    error: None,
+                },
+            },
+        )],
+        1.0,
+    );
+    let marks = screen.frame(&mut app, Vec::new());
+    assert!(screen.circles_in(marks["camera_live:camera.0"].0) > 0);
 }

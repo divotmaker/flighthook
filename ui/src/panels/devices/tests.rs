@@ -1,7 +1,7 @@
 //! Tests of the Settings page: cards, sides, saves, locks, sections and layout.
 
 use super::*;
-use crate::panels::settings::{GeneralCard, SettingsForm};
+use crate::panels::settings::{GeneralCard, PlayerPrefs, PlayerView, SettingsForm};
 use crate::panels::{Tab, next_alert_change, settings_alert};
 use crate::types::{
     ActorStatus, ConnectionState, FlighthookConfig, RECONNECT_ALERT_MS, UnitSystem,
@@ -2969,8 +2969,8 @@ fn a_camera_card_replay_speed_saves_with_the_card_and_is_absent_at_default() {
     screen.click_mark(&mut app, &marks, &format!("camera_replay_speed:{id}:Full"));
     assert_eq!(section(&app)["card_replay_speed"], "full");
 
-    // A saved speed loads back, and is the camera's card speed; another
-    // camera's is the session speed.
+    // A saved speed loads back, and is the camera's card view's speed;
+    // another camera's is the saved replay speed.
     let mut config = FlighthookConfig::default();
     config.replay.speed = ReplaySpeed::Half;
     config.camera.insert(
@@ -2987,9 +2987,10 @@ fn a_camera_card_replay_speed_saves_with_the_card_and_is_absent_at_default() {
         device(&mut app, id).cam.card_replay_speed,
         Some(ReplaySpeed::Quarter)
     );
-    assert_eq!(app.settings.card_replay_speed(id), ReplaySpeed::Quarter);
+    let card = |camera: &str| PlayerView::Card(camera.to_owned());
+    assert_eq!(app.settings.player(&card(id)).speed, ReplaySpeed::Quarter);
     assert_eq!(
-        app.settings.card_replay_speed("camera.9"),
+        app.settings.player(&card("camera.9")).speed,
         ReplaySpeed::Half
     );
 
@@ -3946,13 +3947,14 @@ fn the_replay_card_saves_the_shot_cards_checkbox() {
 #[test]
 fn the_replay_card_saves_the_replay_speed_and_a_saved_change_applies() {
     use flighthook::ReplaySpeed;
+    let replay = |app: &FlighthookApp| app.settings.player(&PlayerView::Replay).speed;
     let screen = Screen::new();
     let mut app = app();
     let saved = app.settings.to_request();
     app.settings.load_from(&saved);
     let marks = screen.frame(&mut app, Vec::new());
     assert_eq!(app.settings.replay.speed, ReplaySpeed::Full);
-    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Full);
+    assert_eq!(replay(&app), ReplaySpeed::Full);
     assert!(!marks.contains_key("save:replay"));
 
     let save = |app: &mut FlighthookApp| {
@@ -3966,22 +3968,24 @@ fn the_replay_card_saves_the_replay_speed_and_a_saved_change_applies() {
     let marks = screen.click_mark(&mut app, &marks, "replay_speed:Quarter");
     assert_eq!(app.settings.replay.speed, ReplaySpeed::Quarter);
     assert!(enabled(&marks, "save:replay"));
-    assert_eq!(
-        app.settings.replay_speed(),
-        ReplaySpeed::Full,
-        "not saved yet"
-    );
+    assert_eq!(replay(&app), ReplaySpeed::Full, "not saved yet");
     let posted = save(&mut app);
     assert_eq!(posted["speed"], "quarter");
-    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Quarter);
+    assert_eq!(replay(&app), ReplaySpeed::Quarter);
 
     // A pick in a player, then a change saved on the card: the card's.
-    app.settings.pick_replay_speed(ReplaySpeed::Half);
+    app.settings.pick_player(
+        PlayerView::Replay,
+        PlayerPrefs {
+            speed: ReplaySpeed::Half,
+            skeleton: true,
+        },
+    );
     let marks = screen.frame(&mut app, Vec::new());
     let _ = screen.click_mark(&mut app, &marks, "replay_speed:Full");
     let posted = save(&mut app);
     assert!(posted.get("speed").is_none(), "{posted}");
-    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Full);
+    assert_eq!(replay(&app), ReplaySpeed::Full);
 }
 
 #[test]

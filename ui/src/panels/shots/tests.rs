@@ -4274,10 +4274,11 @@ fn a_shot_with_clips_has_a_replay_chip_that_opens_the_replay() {
 }
 
 /// After the start a replay opens at the saved `[replay] speed`; a speed
-/// picked in a player is the speed every later replay opens at, the
-/// modal's and the inline player's, and it is not saved.
+/// picked in the replay popup is the speed it opens at again, not the
+/// inline player's, and it is not saved.
 #[test]
-fn a_speed_picked_in_a_replay_is_the_next_replays_and_is_not_saved() {
+fn a_speed_picked_in_the_replay_popup_is_its_own_and_is_not_saved() {
+    use crate::panels::settings::PlayerView;
     use flighthook::ReplaySpeed;
     let ctx = egui::Context::default();
     theme::install(&ctx);
@@ -4305,7 +4306,9 @@ fn a_speed_picked_in_a_replay_is_the_next_replays_and_is_not_saved() {
 
     let marks = click_marked(&ctx, &mut app, &marks, "replay:speed:Half");
     assert_eq!(speed(&app.replay), ReplaySpeed::Half);
-    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Half);
+    let picked = |app: &FlighthookApp, view: PlayerView| app.settings.player(&view).speed;
+    assert_eq!(picked(&app, PlayerView::Replay), ReplaySpeed::Half);
+    assert_eq!(picked(&app, PlayerView::Cameras), ReplaySpeed::Quarter);
     assert!(!app.settings.global_dirty, "no edit");
     assert_eq!(app.settings.replay.speed, ReplaySpeed::Quarter);
     assert_eq!(
@@ -4318,7 +4321,7 @@ fn a_speed_picked_in_a_replay_is_the_next_replays_and_is_not_saved() {
     );
     // Reloading the same saved settings keeps the pick.
     app.settings.load_from(&saved);
-    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Half);
+    assert_eq!(picked(&app, PlayerView::Replay), ReplaySpeed::Half);
 
     let _ = click_marked(&ctx, &mut app, &marks, "replay:close");
     assert!(app.replay.is_none());
@@ -4330,16 +4333,17 @@ fn a_speed_picked_in_a_replay_is_the_next_replays_and_is_not_saved() {
     send_sidecars(&mut app, seq, &["camera.0"]);
     assert_eq!(
         speed(&app.shot_player),
-        ReplaySpeed::Half,
-        "the inline player"
+        ReplaySpeed::Quarter,
+        "the inline player: its own view"
     );
 }
 
-/// A Cards view camera card loops at its camera's saved `card_replay_speed`; a
-/// camera without one follows the session speed, also after a pick in a
-/// player. The players ignore the cameras' speeds.
+/// A Cards view camera card loops at its card view's speed: its camera's
+/// saved `card_replay_speed`, else the saved replay speed, until a speed is
+/// picked in the popup that card opens. A pick in the replay popup changes
+/// no card, and the players ignore the cameras' speeds.
 #[test]
-fn a_card_clip_plays_at_its_cameras_speed_else_the_session_speed() {
+fn a_card_clip_loops_at_its_card_views_speed() {
     use flighthook::{CameraSection, ReplaySpeed};
     let ctx = egui::Context::default();
     theme::install(&ctx);
@@ -4382,31 +4386,49 @@ fn a_card_clip_plays_at_its_cameras_speed_else_the_session_speed() {
     settle(&mut app);
     assert_eq!(cards(&app), [ReplaySpeed::Eighth, ReplaySpeed::Quarter]);
 
-    // The modal opens at the session speed, not camera.0's.
     let speed = |view: &Option<crate::panels::replay::ReplayView>| {
         view.as_ref().unwrap().playback.as_ref().unwrap().speed
     };
+    // The open popup, shown with the sidecars of `cameras` in; its marks.
+    let popup = |app: &mut FlighthookApp, cameras: &[&str]| {
+        let seq = app.replay_seq;
+        send_sidecars(app, seq, cameras);
+        marked_frame(&ctx, app, Vec::new());
+        marked_frame(&ctx, app, Vec::new()).0
+    };
+    // The replay popup opens at the saved speed, not camera.0's; a pick
+    // in it changes no card.
     marked_frame(&ctx, &mut app, Vec::new());
     let marks = marked_frame(&ctx, &mut app, Vec::new()).0;
     click_marked(&ctx, &mut app, &marks, "replay");
-    let seq = app.replay_seq;
-    send_sidecars(&mut app, seq, &["camera.0", "camera.1"]);
-    marked_frame(&ctx, &mut app, Vec::new());
-    let marks = marked_frame(&ctx, &mut app, Vec::new()).0;
+    let marks = popup(&mut app, &["camera.0", "camera.1"]);
     assert_eq!(speed(&app.replay), ReplaySpeed::Quarter);
-    // A pick in the player: camera.1's card follows it, camera.0's keeps
-    // its own.
     let marks = click_marked(&ctx, &mut app, &marks, "replay:speed:Half");
-    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Half);
     let _ = click_marked(&ctx, &mut app, &marks, "replay:close");
     assert!(app.replay.is_none());
     settle(&mut app);
-    assert_eq!(cards(&app), [ReplaySpeed::Eighth, ReplaySpeed::Half]);
-    // The inline player opens at the session speed too.
+    assert_eq!(cards(&app), [ReplaySpeed::Eighth, ReplaySpeed::Quarter]);
+
+    // A pick in camera.0's card popup: camera.0's card loops at it,
+    // camera.1's keeps its own.
+    app.open_replay_of(&ctx, last, "camera.0");
+    let marks = popup(&mut app, &["camera.0"]);
+    assert_eq!(speed(&app.replay), ReplaySpeed::Eighth);
+    let marks = click_marked(&ctx, &mut app, &marks, "replay:speed:Full");
+    let _ = click_marked(&ctx, &mut app, &marks, "replay:close");
+    settle(&mut app);
+    assert_eq!(cards(&app), [ReplaySpeed::Full, ReplaySpeed::Quarter]);
+    // Reopened, the card's popup keeps its pick.
+    app.open_replay_of(&ctx, last, "camera.0");
+    popup(&mut app, &["camera.0"]);
+    assert_eq!(speed(&app.replay), ReplaySpeed::Full);
+    app.replay = None;
+
+    // The inline player opens at the saved speed.
     app.sync_shot_player(&ctx, last);
     let seq = app.shot_player.as_ref().unwrap().seq();
     send_sidecars(&mut app, seq, &["camera.0", "camera.1"]);
-    assert_eq!(speed(&app.shot_player), ReplaySpeed::Half);
+    assert_eq!(speed(&app.shot_player), ReplaySpeed::Quarter);
 }
 
 /// `app` with connected cameras `camera.0` "Face-on" and `camera.1`
@@ -4668,7 +4690,8 @@ fn a_camera_card_body_with_a_clip_opens_that_camera_alone_at_its_card_speed() {
     }
     let playback = app.replay.as_ref().unwrap().playback.as_ref();
     assert_eq!(playback.unwrap().speed, ReplaySpeed::Eighth);
-    assert_eq!(app.settings.replay_speed(), ReplaySpeed::Quarter);
+    let replay = crate::panels::settings::PlayerView::Replay;
+    assert_eq!(app.settings.player(&replay).speed, ReplaySpeed::Quarter);
 }
 
 #[test]

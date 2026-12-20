@@ -352,7 +352,7 @@ fn a_tracked_clip_shows_its_skeleton_only_while_show_skeleton_is_on() {
     for show in [true, false, true] {
         config.body_tracking.show_skeleton = show;
         app.settings.load_from(&config);
-        let draw = app.pose_draw(crate::types::Handedness::Right);
+        let draw = app.pose_draw(&PlayerView::Cameras, crate::types::Handedness::Right);
         assert_eq!(draw.overlay, show);
         view.cameras[0].shown = Some((frame, tex.clone()));
         let (marks, out) = columns_pass_drawing(&ctx, &mut view, Vec::new(), 0.0, draw);
@@ -585,20 +585,24 @@ fn a_camera_that_failed_does_not_hold_the_start() {
     assert_eq!(playhead(&view) - start, 100 * MS);
 }
 
-/// A replay opens at the speed it was set to; once open, the speed on
-/// screen is the player's own.
+/// A replay opens at the speed of the prefs it was given; once open, the
+/// speed on screen is the player's own.
 #[test]
 fn a_replay_opens_at_the_speed_it_is_set_to() {
     let t = track(1000, 10, 100, 50);
     let span = (t.start_ns, t.end_ns());
     let mut view = ReplayView::new(1, &shot(&["camera.0"]), str::to_owned, false, 0.3);
     view.mode = BodyTrackingMode::Off;
-    view.set_speed(ReplaySpeed::Quarter);
+    let prefs = |speed| PlayerPrefs {
+        speed,
+        skeleton: true,
+    };
+    view.set_prefs(prefs(ReplaySpeed::Quarter));
     let reply = sidecar(&view, "camera.0", &t);
     view.reply(reply);
     assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Quarter);
     view.apply(ReplayAction::Speed(ReplaySpeed::Half), span, &[]);
-    view.set_speed(ReplaySpeed::Eighth);
+    view.set_prefs(prefs(ReplaySpeed::Eighth));
     assert_eq!(view.playback.as_ref().unwrap().speed, ReplaySpeed::Half);
     // Not set: full speed.
     let (view, ..) = opened(&["camera.0"], &["camera.0"]);

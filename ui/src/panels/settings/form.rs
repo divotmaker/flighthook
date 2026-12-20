@@ -205,9 +205,43 @@ pub(crate) struct SettingsForm {
     /// The server's config as of the last load or save: the base of every
     /// request and what Cancel goes back to.
     pub(super) original_config: Option<FlighthookConfig>,
-    /// The speed replays open at for the rest of the session
-    /// ([`Self::replay_speed`]).
-    pub(super) replay_speed: ReplaySpeed,
+    /// What each player view picked, in memory for the run of the app
+    /// ([`Self::player`]).
+    pub(super) player_picks: HashMap<PlayerView, PlayerPrefs>,
+}
+
+/// A view that remembers its own player settings ([`PlayerPrefs`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum PlayerView {
+    /// The Shots tab's replay popup, from a shot's Replay button.
+    Replay,
+    /// The Cameras tab's inline player.
+    Cameras,
+    /// The Cards row's card of the camera with this actor ID (e.g.
+    /// `camera.0`): its loop and the popup it opens.
+    Card(String),
+}
+
+/// What a player view plays at: its speed, and whether it draws the
+/// skeleton (while body tracking is on).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PlayerPrefs {
+    pub(crate) speed: ReplaySpeed,
+    pub(crate) skeleton: bool,
+}
+
+/// Whether configs `a` and `b` give every player view the same defaults
+/// ([`SettingsForm::player`]).
+fn same_player_defaults(a: &FlighthookConfig, b: &FlighthookConfig) -> bool {
+    let cards = |c: &FlighthookConfig| -> HashMap<String, ReplaySpeed> {
+        c.camera
+            .iter()
+            .filter_map(|(index, section)| Some((index.clone(), section.card_replay_speed?)))
+            .collect()
+    };
+    a.replay.speed == b.replay.speed
+        && a.body_tracking.in_effect().show_skeleton == b.body_tracking.in_effect().show_skeleton
+        && cards(a) == cards(b)
 }
 
 /// Least time between two settings requests while they have not loaded (s).
@@ -232,7 +266,7 @@ impl Default for SettingsForm {
             resync: false,
             fetched_at: None,
             original_config: None,
-            replay_speed: ReplaySpeed::Full,
+            player_picks: HashMap::new(),
         }
     }
 }
@@ -306,8 +340,12 @@ impl SettingsForm {
         actors.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
         self.actors = actors;
 
-        if self.original_config.as_ref().map(|c| c.replay.speed) != Some(s.replay.speed) {
-            self.replay_speed = s.replay.speed;
+        if self
+            .original_config
+            .as_ref()
+            .is_none_or(|c| !same_player_defaults(c, s))
+        {
+            self.player_picks.clear();
         }
         self.original_config = Some(s.clone());
         self.loaded = true;
@@ -483,28 +521,33 @@ impl SettingsForm {
         Some(flighthook::rotation_in_effect_deg(section.rotation_deg))
     }
 
-    /// The speed a replay opens at now: the saved `[replay] speed` until
-    /// a player picks another ([`Self::pick_replay_speed`]), and the saved
-    /// one again whenever that changes. Full speed until the settings load.
-    pub(crate) fn replay_speed(&self) -> ReplaySpeed {
-        self.replay_speed
+    /// What player view `view` plays at now: its pick, else the saved
+    /// defaults: `[replay] speed` (a camera card: its camera's
+    /// `card_replay_speed` when set) and `[body_tracking] show_skeleton`.
+    pub(crate) fn player(&self, view: &PlayerView) -> PlayerPrefs {
+        if let Some(prefs) = self.player_picks.get(view) {
+            return *prefs;
+        }
+        let config = self.original_config.as_ref();
+        let replay = config.map_or(ReplaySpeed::Full, |c| c.replay.speed);
+        let speed = match view {
+            PlayerView::Card(actor) => actor
+                .strip_prefix("camera.")
+                .and_then(|index| config?.camera.get(index))
+                .and_then(|section| section.card_replay_speed)
+                .unwrap_or(replay),
+            PlayerView::Replay | PlayerView::Cameras => replay,
+        };
+        PlayerPrefs {
+            speed,
+            skeleton: self.saved_body_tracking().show_skeleton,
+        }
     }
 
-    /// A speed picked in a player: later replays open at it, until the
-    /// saved speed changes. It is not saved.
-    pub(crate) fn pick_replay_speed(&mut self, speed: ReplaySpeed) {
-        self.replay_speed = speed;
-    }
-
-    /// The speed the Cards view's camera card of camera `actor` (e.g.
-    /// `camera.0`) loops its clip at: the camera's saved `card_replay_speed`,
-    /// else [`Self::replay_speed`].
-    pub(crate) fn card_replay_speed(&self, actor: &str) -> ReplaySpeed {
-        actor
-            .strip_prefix("camera.")
-            .and_then(|index| self.original_config.as_ref()?.camera.get(index))
-            .and_then(|section| section.card_replay_speed)
-            .unwrap_or(self.replay_speed)
+    /// What a player of view `view` picked: the view plays at it until
+    /// the app runs again or a saved default changes. It is not saved.
+    pub(crate) fn pick_player(&mut self, view: PlayerView, prefs: PlayerPrefs) {
+        self.player_picks.insert(view, prefs);
     }
 
     /// Whether the Devices tab is locked: something has unsaved edits, or a

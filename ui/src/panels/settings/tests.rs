@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::is_ble_address;
-use super::{ActorFormEntry, GeneralCard, SettingsForm, SimulationForm};
+use super::{ActorFormEntry, GeneralCard, PlayerPrefs, PlayerView, SettingsForm, SimulationForm};
 use crate::panels::cards::{self, CardGroup};
 use crate::panels::devices::device_card_order;
 use crate::types::{
@@ -1504,4 +1504,143 @@ fn an_open_connect_cards_club_lists_round_trip_into_its_config() {
         vec![Club::PitchingWedge, Club::GapWedge]
     );
     assert_eq!(section.putting_clubs, vec![Club::Putter]);
+}
+
+/// A config with `[replay] speed` `replay`, `show_skeleton` `skeleton`,
+/// and cameras `0` (card speed `card0`) and `1` (none).
+fn player_config(
+    replay: flighthook::ReplaySpeed,
+    skeleton: bool,
+    card0: Option<flighthook::ReplaySpeed>,
+) -> FlighthookConfig {
+    let mut config = FlighthookConfig::default();
+    config.replay.speed = replay;
+    config.body_tracking.show_skeleton = skeleton;
+    for (index, speed) in [("0", card0), ("1", None)] {
+        config.camera.insert(
+            index.into(),
+            flighthook::CameraSection {
+                camera: flighthook::CameraSection::TEST_PATTERN.into(),
+                card_replay_speed: speed,
+                ..Default::default()
+            },
+        );
+    }
+    config
+}
+
+fn card(camera: &str) -> PlayerView {
+    PlayerView::Card(camera.to_owned())
+}
+
+#[test]
+fn each_player_view_starts_at_its_saved_defaults() {
+    use flighthook::ReplaySpeed::{Eighth, Quarter};
+    for skeleton in [true, false] {
+        let mut form = SettingsForm::default();
+        form.load_from(&player_config(Quarter, skeleton, Some(Eighth)));
+        let prefs = |speed| PlayerPrefs { speed, skeleton };
+        assert_eq!(form.player(&PlayerView::Replay), prefs(Quarter));
+        assert_eq!(form.player(&PlayerView::Cameras), prefs(Quarter));
+        assert_eq!(
+            form.player(&card("camera.0")),
+            prefs(Eighth),
+            "its card speed"
+        );
+        assert_eq!(form.player(&card("camera.1")), prefs(Quarter), "none set");
+        assert_eq!(form.player(&card("camera.7")), prefs(Quarter), "unknown");
+    }
+}
+
+#[test]
+fn a_pick_in_one_player_view_changes_no_other_and_stays() {
+    use flighthook::ReplaySpeed::{Eighth, Full, Half, Quarter};
+    let mut form = SettingsForm::default();
+    let saved = player_config(Quarter, true, Some(Eighth));
+    form.load_from(&saved);
+    let picked = PlayerPrefs {
+        speed: Half,
+        skeleton: false,
+    };
+    for (view, other, other_prefs) in [
+        (PlayerView::Replay, PlayerView::Cameras, (Quarter, true)),
+        (PlayerView::Cameras, PlayerView::Replay, (Half, false)),
+        (card("camera.0"), card("camera.1"), (Quarter, true)),
+        (card("camera.1"), card("camera.0"), (Half, false)),
+    ] {
+        form.pick_player(view.clone(), picked);
+        assert_eq!(form.player(&view), picked, "{view:?}");
+        let (speed, skeleton) = other_prefs;
+        assert_eq!(
+            form.player(&other),
+            PlayerPrefs { speed, skeleton },
+            "{other:?} after a pick in {view:?}"
+        );
+    }
+    // Reloading the same saved settings keeps every pick.
+    form.load_from(&saved);
+    for view in [
+        PlayerView::Replay,
+        PlayerView::Cameras,
+        card("camera.0"),
+        card("camera.1"),
+    ] {
+        assert_eq!(form.player(&view), picked, "{view:?}");
+    }
+    // A pick of the defaults themselves stays a pick.
+    let full = PlayerPrefs {
+        speed: Full,
+        skeleton: true,
+    };
+    form.pick_player(PlayerView::Replay, full);
+    assert_eq!(form.player(&PlayerView::Replay), full);
+}
+
+#[test]
+fn a_change_to_a_saved_player_default_clears_the_picks() {
+    use flighthook::ReplaySpeed::{Eighth, Half, Quarter};
+    let saved = player_config(Quarter, true, Some(Eighth));
+    let mut speed = saved.clone();
+    speed.replay.speed = Half;
+    let mut skeleton = saved.clone();
+    skeleton.body_tracking.show_skeleton = false;
+    let mut card0 = saved.clone();
+    card0.camera.get_mut("0").unwrap().card_replay_speed = None;
+    let mut card1 = saved.clone();
+    card1.camera.get_mut("1").unwrap().card_replay_speed = Some(Half);
+    let mut new_camera = saved.clone();
+    new_camera
+        .camera
+        .insert("2".into(), saved.camera["0"].clone());
+    let views = [
+        PlayerView::Replay,
+        PlayerView::Cameras,
+        card("camera.0"),
+        card("camera.1"),
+    ];
+    let picked = PlayerPrefs {
+        speed: flighthook::ReplaySpeed::Full,
+        skeleton: false,
+    };
+    for (what, changed) in [
+        ("replay speed", speed),
+        ("show_skeleton", skeleton),
+        ("camera.0's card speed", card0),
+        ("camera.1's card speed", card1),
+        ("a new camera's card speed", new_camera),
+    ] {
+        let mut form = SettingsForm::default();
+        form.load_from(&saved);
+        for view in &views {
+            form.pick_player(view.clone(), picked);
+        }
+        form.load_from(&changed);
+        let fresh = SettingsForm {
+            original_config: Some(changed.clone()),
+            ..SettingsForm::default()
+        };
+        for view in &views {
+            assert_eq!(form.player(view), fresh.player(view), "{what}: {view:?}");
+        }
+    }
 }

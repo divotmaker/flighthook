@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::app::FlighthookApp;
 use crate::net::{self, ReplayReply};
+use crate::panels::settings::{PlayerPrefs, PlayerView};
 use crate::panels::{devices, impact};
 use crate::replay::{
     ByteCache, Lru, Playback, Track, Window, card_pixels, crop, crop_scale, decode, window_for,
@@ -289,8 +290,9 @@ impl SwingClip {
     }
 }
 
-/// How the replay draws skeletons: whether at all (the Cameras pane's `B`),
-/// below which score a keypoint is hidden, and the golfer's hand.
+/// How the replay draws skeletons: whether at all (the player view's
+/// skeleton, while body tracking is on), below which score a keypoint is
+/// hidden, and the golfer's hand.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PoseDraw {
     pub(crate) overlay: bool,
@@ -334,11 +336,12 @@ pub(crate) struct ReplayView {
     cameras: Vec<Camera>,
     /// Seconds before the estimated impact where the playhead starts.
     start_before_impact_s: f64,
+    /// The view it plays for: what it opens at and where its picks go.
+    view: PlayerView,
     /// The speed it opens at.
     speed: ReplaySpeed,
-    /// The camera whose card in the Cards view opened it, with that
-    /// camera's clip alone: it opens at the card's speed.
-    card: Option<String>,
+    /// It draws the skeleton (while body tracking is on).
+    skeleton: bool,
     pub(crate) playback: Option<Playback>,
     autoplay: Autoplay,
     /// Decoded frames by (camera, frame).
@@ -390,8 +393,9 @@ impl ReplayView {
             shot_number: shot.shot_number,
             cameras,
             start_before_impact_s,
+            view: PlayerView::Cameras,
             speed: ReplaySpeed::Full,
-            card: None,
+            skeleton: true,
             playback: None,
             autoplay: Autoplay::Waiting { since: None },
             textures: Lru::new(if small { TEXTURES_SMALL } else { TEXTURES }),
@@ -420,10 +424,11 @@ impl ReplayView {
         }
     }
 
-    /// Open at `speed`. Once it opened, the speed on screen is the
-    /// player's own.
-    pub(crate) fn set_speed(&mut self, speed: ReplaySpeed) {
-        self.speed = speed;
+    /// Play at `prefs`: its skeleton from now on, its speed when it opens.
+    /// Once it opened, the speed on screen is the player's own.
+    pub(crate) fn set_prefs(&mut self, prefs: PlayerPrefs) {
+        self.speed = prefs.speed;
+        self.skeleton = prefs.skeleton;
     }
 
     /// Forget camera `camera`'s keypoints and swing analysis: its clip is
@@ -453,20 +458,14 @@ impl ReplayView {
         self
     }
 
-    /// The same view, playing camera `camera`'s clip only.
-    fn only(mut self, camera: &str) -> Self {
-        self.cameras.retain(|c| c.video.camera == camera);
-        self.card = Some(camera.to_owned());
+    /// The same view, playing for player view `view`: a camera card's
+    /// plays that camera's clip only.
+    fn for_view(mut self, view: PlayerView) -> Self {
+        if let PlayerView::Card(camera) = &view {
+            self.cameras.retain(|c| &c.video.camera == camera);
+        }
+        self.view = view;
         self
-    }
-
-    /// The speed it opens at under `settings`: the card replay speed of
-    /// the camera whose card opened it, else the session speed.
-    fn open_speed(&self, settings: &crate::panels::settings::SettingsForm) -> ReplaySpeed {
-        self.card.as_deref().map_or_else(
-            || settings.replay_speed(),
-            |camera| settings.card_replay_speed(camera),
-        )
     }
 
     /// The swing events its clips' reports found, for the scrubber: none
@@ -685,6 +684,7 @@ impl ReplayView {
             ReplayAction::Step(forward) => p.step(tracks, forward),
             ReplayAction::Speed(speed) => p.speed = speed,
             ReplayAction::Loop(on) => p.looping = on,
+            ReplayAction::Skeleton(on) => self.skeleton = on,
             ReplayAction::Seek(t) => {
                 p.playing = false;
                 p.seek(t, span);
@@ -787,6 +787,7 @@ enum ReplayAction {
     Step(bool),
     Speed(ReplaySpeed),
     Loop(bool),
+    Skeleton(bool),
     Seek(u64),
 }
 
@@ -1066,10 +1067,11 @@ impl ReplayView {
         }
     }
 
-    /// The scrubber and the transport row (play, frame steps, speed, loop),
-    /// marked under `prefix`; a spinner while the clips load, or a line when
-    /// none could be. In the portrait layout (`portrait`) the buttons are
-    /// touch-sized and Loop wraps to a second row. Returns what was clicked.
+    /// The scrubber and the transport row (play, frame steps, speed, loop,
+    /// and skeleton while body tracking is on), marked under `prefix`; a
+    /// spinner while the clips load, or a line when none could be. In the
+    /// portrait layout (`portrait`) the buttons are touch-sized and Loop
+    /// wraps to a second row. Returns what was clicked.
     fn controls(
         &self,
         ui: &mut egui::Ui,
@@ -1148,6 +1150,17 @@ impl ReplayView {
                 if looping.clicked() {
                     action = Some(ReplayAction::Loop(!p.looping));
                 }
+                if self.mode.is_on() {
+                    let skeleton = if portrait {
+                        theme::pill_sized(ui, self.skeleton, "Skeleton", egui::vec2(0.0, button))
+                    } else {
+                        theme::pill(ui, self.skeleton, "Skeleton")
+                    };
+                    devices::mark(ui, || format!("{prefix}:skeleton"), &skeleton);
+                    if skeleton.clicked() {
+                        action = Some(ReplayAction::Skeleton(!self.skeleton));
+                    }
+                }
             };
             if portrait {
                 ui.horizontal_wrapped(transport);
@@ -1166,17 +1179,20 @@ impl ReplayView {
         action
     }
 
-    /// Carry out `action` against this update's `timeline`. Returns the
-    /// speed it picked, if it picked one.
-    fn act(&mut self, action: Option<ReplayAction>, timeline: &Timeline) -> Option<ReplaySpeed> {
+    /// Carry out `action` against this update's `timeline`. Returns what
+    /// its view plays at now when it picked a speed or the skeleton.
+    fn act(&mut self, action: Option<ReplayAction>, timeline: &Timeline) -> Option<PlayerPrefs> {
         let (Some(action), Some(span)) = (action, timeline.span) else {
             return None;
         };
         self.apply(action, span, &timeline.tracks);
-        match action {
-            ReplayAction::Speed(speed) if self.playback.is_some() => Some(speed),
-            _ => None,
-        }
+        let speed = self.playback.as_ref()?.speed;
+        matches!(action, ReplayAction::Speed(_) | ReplayAction::Skeleton(_)).then_some(
+            PlayerPrefs {
+                speed,
+                skeleton: self.skeleton,
+            },
+        )
     }
 }
 
@@ -1208,36 +1224,37 @@ pub(crate) const PLAYER_GAP: f32 = 12.0;
 impl FlighthookApp {
     /// Open the replay of shot row `i`.
     pub(crate) fn open_replay(&mut self, ctx: &egui::Context, i: usize) {
-        if let Some(view) = self.new_player(ctx, i, None) {
+        if let Some(view) = self.new_player(ctx, i, PlayerView::Replay) {
             self.replay = Some(view.with_swing_events());
             self.face_popup = None;
         }
     }
 
     /// Open the replay of shot row `i` with camera `camera`'s clip only,
-    /// at that camera's card replay speed; nothing when the shot has no
-    /// clip of it.
+    /// for that camera's card (its view, [`PlayerView::Card`]); nothing
+    /// when the shot has no clip of it.
     pub(crate) fn open_replay_of(&mut self, ctx: &egui::Context, i: usize, camera: &str) {
-        if let Some(view) = self.new_player(ctx, i, Some(camera)) {
+        if let Some(view) = self.new_player(ctx, i, PlayerView::Card(camera.to_owned())) {
             self.replay = Some(view.with_swing_events());
             self.face_popup = None;
         }
     }
 
-    /// A player of shot row `i`'s clips (camera `only`'s alone, when
-    /// given), numbered afresh; `None` when it has none.
+    /// A player of shot row `i`'s clips for view `view` (a camera card's:
+    /// that camera's clip alone), numbered afresh, opening at the view's
+    /// speed and skeleton; `None` when it has no clip to play.
     fn new_player(
         &mut self,
         ctx: &egui::Context,
         i: usize,
-        only: Option<&str>,
+        view: PlayerView,
     ) -> Option<ReplayView> {
         let shot = self.shots.get(i)?;
-        if !shot
-            .video
-            .iter()
-            .any(|v| only.is_none_or(|camera| v.camera == camera))
-        {
+        let plays = |v: &ShotVideo| match &view {
+            PlayerView::Card(camera) => &v.camera == camera,
+            PlayerView::Replay | PlayerView::Cameras => true,
+        };
+        if !shot.video.iter().any(plays) {
             return None;
         }
         self.replay_seq += 1;
@@ -1251,11 +1268,8 @@ impl FlighthookApp {
         };
         let small = ctx.content_rect().width() < SMALL_SCREEN;
         let start = self.settings.replay.start_before_impact_s();
-        let mut view = ReplayView::new(self.replay_seq, shot, name, small, start);
-        if let Some(camera) = only {
-            view = view.only(camera);
-        }
-        view.set_speed(view.open_speed(&self.settings));
+        let mut view = ReplayView::new(self.replay_seq, shot, name, small, start).for_view(view);
+        view.set_prefs(self.settings.player(&view.view));
         // A shot without its own hand takes the game's, as elsewhere.
         if shot.handed.is_none()
             && let Some(hand) = self.handed
@@ -1265,12 +1279,12 @@ impl FlighthookApp {
         Some(view)
     }
 
-    /// How skeletons are drawn now, for a golfer playing with `hand`: not
-    /// at all while body tracking is off or the skeleton is hidden.
-    pub(crate) fn pose_draw(&self, hand: crate::types::Handedness) -> PoseDraw {
-        let settings = self.body_tracking();
+    /// How skeletons are drawn now in a player of view `view`, for a
+    /// golfer playing with `hand`: not at all while body tracking is off
+    /// or the view's skeleton is off.
+    pub(crate) fn pose_draw(&self, view: &PlayerView, hand: crate::types::Handedness) -> PoseDraw {
         PoseDraw {
-            overlay: settings.show_skeleton && settings.mode.is_on(),
+            overlay: self.settings.player(view).skeleton && self.body_tracking().mode.is_on(),
             min_score: self.pose_min_score(),
             hand,
         }
@@ -1278,10 +1292,10 @@ impl FlighthookApp {
 
     /// The replay view over the Shots tab, while one is open.
     pub(crate) fn render_replay(&mut self, ctx: &egui::Context) {
-        let Some(hand) = self.replay.as_ref().map(|v| v.hand) else {
+        let Some((hand, player)) = self.replay.as_ref().map(|v| (v.hand, v.view.clone())) else {
             return;
         };
-        let draw = self.pose_draw(hand);
+        let draw = self.pose_draw(&player, hand);
         let mode = self.body_tracking().mode;
         let portrait = self.portrait;
         let settings = &self.settings;
@@ -1289,7 +1303,7 @@ impl FlighthookApp {
             return;
         };
         view.set_rotations(|v| settings.saved_rotation(&v.camera).unwrap_or(v.rotation));
-        view.set_speed(view.open_speed(settings));
+        view.set_prefs(settings.player(&player));
         let timeline = view.prepare(ctx, &self.pending, true, mode);
 
         // As wide as the screen allows, unless the pictures would be taller
@@ -1335,8 +1349,8 @@ impl FlighthookApp {
                 }
             });
         let close = modal.should_close() || matches!(action, Some(ReplayAction::Close));
-        if let Some(speed) = view.act(action, &timeline) {
-            self.settings.pick_replay_speed(speed);
+        if let Some(prefs) = view.act(action, &timeline) {
+            self.settings.pick_player(player, prefs);
         }
         if close {
             self.replay = None;
@@ -1364,7 +1378,9 @@ impl FlighthookApp {
             }
             return;
         }
-        self.shot_player = self.new_player(ctx, i, None).map(ReplayView::with_swing);
+        self.shot_player = self
+            .new_player(ctx, i, PlayerView::Cameras)
+            .map(ReplayView::with_swing);
     }
 
     /// The inline player in `ui`: the shot's clips side by side, each
@@ -1378,7 +1394,7 @@ impl FlighthookApp {
     ) -> Option<PlayerLayout> {
         let hand = self.shot_player.as_ref()?.hand;
         let portrait = self.portrait;
-        let draw = self.pose_draw(hand);
+        let draw = self.pose_draw(&PlayerView::Cameras, hand);
         let mode = self.body_tracking().mode;
         let active = self.replay.is_none();
         let ctx = ui.ctx().clone();
@@ -1394,7 +1410,7 @@ impl FlighthookApp {
         let grades_key = settings.grades_key(golfer);
         let view = self.shot_player.as_mut()?;
         view.set_rotations(|v| settings.saved_rotation(&v.camera).unwrap_or(v.rotation));
-        view.set_speed(settings.replay_speed());
+        view.set_prefs(settings.player(&PlayerView::Cameras));
         view.set_grades_key(&grades_key);
         let timeline = view.prepare(&ctx, &self.pending, active, mode);
         // The playhead the pictures below are drawn at.
@@ -1445,8 +1461,8 @@ impl FlighthookApp {
                     .and_then(|(track, t)| track.shown_t_ns(t)),
             })
             .collect();
-        if let Some(speed) = picked {
-            self.settings.pick_replay_speed(speed);
+        if let Some(prefs) = picked {
+            self.settings.pick_player(PlayerView::Cameras, prefs);
         }
         Some(PlayerLayout { pad, gap, columns })
     }
@@ -1978,7 +1994,10 @@ impl FlighthookApp {
             .unwrap_or_else(|| camera.to_owned());
         let modal = self.replay.is_some();
         let rotation = self.camera_rotation(camera);
-        let speed = self.settings.card_replay_speed(camera);
+        let speed = self
+            .settings
+            .player(&PlayerView::Card(camera.to_owned()))
+            .speed;
         let tex = self.card_clips.get_mut(camera).and_then(|card| {
             card.set_speed(speed);
             // Frames are cut to the turned card's shape, then turned.
