@@ -2795,7 +2795,7 @@ defaults): no change restarts a camera.
 | `min_score` | 0.3 | 0 to 1 | drawing (UI): keypoints below it are hidden |
 | `smoothing` | 1.0 | 0 (off), or 0.1 to 10 Hz | live only: One Euro cutoff at rest |
 | `detect_every` | 10 | 1 to 60 | live only: frames between detections |
-| `show_skeleton` | true | true \| false | drawing (UI): the skeleton over the live views, the clips and the replay |
+| `show_skeleton` | true | true \| false | drawing (UI): the skeleton over the live views; the Skeleton each replay player view starts with |
 
 Out-of-range values are refused with `400` on save (`BodyTrackingSection::error`)
 and replaced by their default, with a warning, from the file. `mode` is an
@@ -3043,9 +3043,9 @@ camera) per session (`FlighthookApp::retracked`) and drops that clip's pose
 and analysis from the row and the player (`types::forget_analysis`,
 `ReplayView::forget_analysis`) until `shot_pose` and `shot_swing` bring the
 new ones.
-With `show_skeleton` false no skeleton is drawn anywhere (Live, the
-Cameras tab's player, the replay); the poses are still fetched and the
-swing numbers shown. In Live mode a line under the live views reads out the
+With `show_skeleton` false no skeleton is drawn over the live views, and
+every replay player view starts with its Skeleton off (`PlayerPrefs`,
+below); the poses are still fetched and the swing numbers shown. In Live mode a line under the live views reads out the
 values (`skeleton off` while it is hidden) and each camera's measured live
 rate and pose time.
 
@@ -4011,9 +4011,15 @@ The chip opens the replay, an `egui::Modal` over the Shots tab
 side by side, each labeled with its card's name and position and followed
 by a download icon (Codicons `download`, hover "Download"; the `.avi`); a scrubber with the start point as a green tick
 and the estimated impact as a gold tick; play/pause; previous/next frame;
-speed 1× · ½ · ¼ · ⅛ (it opens at `SettingsForm::replay_speed`: the saved `[replay] speed`, set again whenever
-the saved value changes, and the speed last picked in either player, held in memory, never saved); a Loop toggle (on
-whenever a replay opens, UI state only). Close, Escape
+speed 1× · ½ · ¼ · ⅛; a Loop toggle (on
+whenever a replay opens, UI state only); a Skeleton toggle after Loop, shown while body tracking is on
+(mark `<prefix>:skeleton`): the skeleton is drawn while it and body tracking are on. Each player plays for a
+view (`PlayerView`: `Replay` = the Replay button's modal, `Cameras` = the Cameras tab's inline player,
+`Card(camera)` = a camera card's loop and the modal it opens) and opens at that view's `PlayerPrefs { speed,
+skeleton }` (`SettingsForm::player`): the view's last pick, else the saved `[replay] speed` (a card: its camera's
+`card_replay_speed` when set) and `[body_tracking] show_skeleton`. A speed or Skeleton pick goes to its view alone
+(`SettingsForm::pick_player`), held in memory, never saved; a reload whose saved defaults (`[replay] speed`,
+`show_skeleton`, any camera's `card_replay_speed`) differ clears every pick. Close, Escape
 or the backdrop closes it, and so do Clear history and a
 `ShotVideoRemoved` naming its shot. Each camera's track
 is its sidecar: frame `i` is at `start_ns + frames[i].t_ns` on the server's
@@ -4232,11 +4238,10 @@ there under the title, else they spread evenly down the card.
 A **camera card** (beta, `ui/src/panels/replay.rs` `CardClip`) shows the
 camera's name (its `[camera.N]` `name`) in capitals in its top-left (the face impact readout's
 font and size) and, under it, the shown shot's clip from that camera:
-playing at `SettingsForm::card_replay_speed`: the camera's saved
-`card_replay_speed`, else the session speed `SettingsForm::replay_speed`, set on
+playing at the speed of its view `PlayerView::Card(camera)` (`SettingsForm::player`: a speed picked in the
+replay the card opens, else the camera's saved `card_replay_speed`, else `[replay] speed`), set on
 the card every screen update (`CardClip::set_speed`), so a change reaches a
-clip already looping; the replay players open at the session speed, except
-the replay a camera card opens (below). It loops from the replay's start point (`[replay]
+clip already looping; no skeleton is drawn on it. It loops from the replay's start point (`[replay]
 start_before_impact_s` before the impact, `replay::start_point`) to the end
 of the last frame, starting once the frame at the start point is in. Each
 frame is cut to the card body's aspect about its center (no letterbox) and
@@ -4269,10 +4274,10 @@ than 1/60 s, so a faster camera skips frames to keep its time; it asks none
 while the replay view is open. A click on its name strip cycles the card. A
 click on its picture, when it has a clip of the shown shot, opens the replay
 view with that camera alone (`FlighthookApp::open_replay_of`), the same
-modal as the shot header's Replay chip (`open_replay`), opening at the
-camera's card speed (`SettingsForm::card_replay_speed`; `ReplayView::card`
-records the camera) where the Replay chip's opens at the session speed; a
-speed picked in it is a pick like any other (`pick_replay_speed`). With `[replay] shot_cards` false in the saved
+modal as the shot header's Replay chip (`open_replay`), playing for the
+card's view `PlayerView::Card(camera)` where the Replay chip's plays for
+`PlayerView::Replay`; a speed picked in it is the card's view's
+(`pick_player`), so the card then loops at it too. With `[replay] shot_cards` false in the saved
 settings (`SettingsForm::shot_cards_enabled`, true until they load) the row's
 sources hold no cameras, so it lays out as with no camera connected, and
 `drop_hidden_card_clips` drops every card's clip; recording, the Cameras tab

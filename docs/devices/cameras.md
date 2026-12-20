@@ -56,7 +56,7 @@ mode = "auto"              # or e.g. "1280x720@120"
 # rotation_deg = 0         # 0, 90, 180 or 270: turns the picture clockwise
 # yaw_deg = 0              # degrees off square, -30 to 30
 # pitch_deg = 0            # degrees tilted down from level, -30 to 30
-# card_replay_speed = "half" # full | half | quarter | eighth: this camera's card in the Cards view; absent follows the replay speed
+# card_replay_speed = "half" # full | half | quarter | eighth: this camera's card in the Cards view; absent is the replay speed
 
 # optional; shown at its defaults
 [replay]
@@ -93,7 +93,7 @@ Settings, Cameras holds one card per camera, then the **Replay** and
 | **Latency** | Seconds a frame is old when it arrives, 0 to 10. Blank is 0. Set it for a camera that delivers its frames late, such as a buffered network stream. See [Camera latency](#camera-latency). |
 | **Yaw** | How far the camera points off square, -30 to 30 degrees; positive points to the right of the target line for a right-hander. Blank is 0. |
 | **Pitch** | How far the camera tilts down from level, -30 to 30 degrees. Blank is 0. |
-| **Card replay speed** | The speed this camera's card in the Shots tab's Cards view loops its clip at: **Default** (the default) follows the replay speed in use, or 1×, ½, ¼ or ⅛. A replay opened from the camera's card opens at it too; the Replay button's replay is not affected. See [Replay](#replay). |
+| **Card replay speed** | The speed this camera's card in the Shots tab's Cards view loops its clip at, and the replay opened from the card opens at: **Default** (the default) is the Replay card's **Replay speed**, or 1×, ½, ¼ or ⅛. A speed picked in the replay opened from the card is the card's until the app or page is opened again. The Replay button's replay is not affected. See [Replay](#replay). |
 
 While the camera runs, its page shows the live view, for aiming it.
 
@@ -169,9 +169,14 @@ cameras side by side, synced on time, and a scrubber with the estimated
 impact marked in gold. It opens already playing, looping, once the frames at its
 start point have loaded. Pause, slow motion (1× · ½ · ¼ · ⅛), step frame by
 frame, or drag the scrubber. Replays open at the **Replay speed** on the
-Replay card (1× by default). A speed picked in a replay, or in the Cameras
-tab's player, is the speed every later replay opens at, until the app or
-browser page is opened again; it is not saved. A replay opens 2 s before the estimated impact
+Replay card (1× by default). With body tracking on, **Skeleton** (after
+**Loop**) shows or hides the golfer's skeleton; it opens at the Body tracking
+card's **Show skeleton**. Each view of a replay remembers its own speed and
+Skeleton until the app or browser page is opened again: the replay from the
+**Replay** button, the Cameras tab's player, and each camera card with the
+replay opened from it. A speed or Skeleton picked in one changes no other.
+Nothing is saved, and saving a new **Replay speed**, **Show skeleton** or a
+camera's **Card replay speed** sets every view back to the saved values. A replay opens 2 s before the estimated impact
 (`start_before_impact_s`, 0 to 10 s on the Replay card): a backswing and
 downswing take 1.2 to 1.5 s, with a buffer. A green line on the scrubber
 marks that point. With body tracking on, the scrubber also marks the swing
@@ -187,13 +192,13 @@ it (see [Cameras tab](#cameras-tab)).
 In the Cards view, each connected camera can also have a card beside the
 range bars, when the window has room. A click on a card's title (the strip
 with its name) cycles what the card shows. A click on the picture opens that
-camera's clip larger in the replay, with only that camera, at the camera's
-**Card replay speed**; on a card without a clip of the shown shot it does
+camera's clip larger in the replay, with only that camera, at the card's
+speed; on a card without a clip of the shown shot it does
 nothing. It loops the shown shot's clip from that camera, cropped to fill the
-card, from the same start point to the end of the clip. It plays at the
-camera's **Card replay speed** on its camera card; at **Default** it plays at the
-speed a replay would open at now (the Replay card's **Replay speed**, or the
-speed last picked in a replay). A new speed applies to a clip already
+card, from the same start point to the end of the clip, with no skeleton. It
+plays at the camera's **Card replay speed** (at **Default**, the Replay card's
+**Replay speed**) until a speed is picked in the replay opened from the card:
+then the card loops at that speed too. A new speed applies to a clip already
 looping. Untick **Show video
 on shot cards** on the Replay card (`shot_cards = false`) to leave the camera
 cards out of the row; the clips are still recorded and replayable.
@@ -221,8 +226,8 @@ shot history while it shows turns Live on.
 **A shot, in Cameras.** Pick a shot in the list (a new shot is picked as it
 lands, as in the Shots tab). Its clips play side by side, each with the
 golfer's skeleton while body tracking is on, looping from the replay's start
-point, with the replay's controls: play and pause, frame steps, speed, Loop and
-the scrubber. Under the clips are the tempo and the body at the frame on
+point, with the replay's controls: play and pause, frame steps, speed, Loop,
+Skeleton and the scrubber. Under the clips are the tempo and the body at the frame on
 screen, then under each clip that camera's swing numbers (see
 [Swing analysis](#swing-analysis)), and the scrubber marks the swing events.
 The shot's **Replay** button still opens the replay over the page. A shot
@@ -291,7 +296,7 @@ The mode decides when body tracking runs, and so what it costs:
   tracked earlier. The clips play as usual.
 
 A tracked clip (in the Cameras tab and in the replay) shows the skeleton on
-every frame, in slow motion and frame by frame too, with the hand the shot
+every frame while **Skeleton** is on, in slow motion and frame by frame too, with the hand the shot
 was hit with, and the Cameras tab shows its swing numbers.
 
 ![Cameras](../../screens/cameras.png "Cameras")
@@ -563,7 +568,7 @@ in this order, saved with its **Save** like the other cards:
 | **Model** | RTMPose-m or RTMPose-s (see [Models](#models)) |
 | **Throttle** | how much of the CPU tracking a recorded clip takes: 25% (default), 50% or 75% of CPU at below-normal priority, or Unthrottled (see [CPU](#cpu)) |
 | **Live rate** | the most frames a second the live view shows with body tracking: 15 (default), 30 or 60 a second, or Unthrottled, as fast as body tracking keeps up |
-| **Show skeleton** | draw the skeleton over the live views, the shots' clips and the replay (on by default) |
+| **Show skeleton** | draw the skeleton over the live views (on by default); also whether each replay view opens with its **Skeleton** on (see [Replay](#replay)) |
 | **Minimum score** | the score a point needs to be drawn, 0 to 1 (default 0.3); higher hides more of the uncertain points |
 | **Smoothing** | smoothing of the live skeleton, in Hz: 0 is off, else 0.1 to 10 (default 1). Lower is steadier at address and lags more in the swing |
 | **Detect every** | how often the live view looks for the golfer afresh, 1 to 60 frames (default 10); in between it follows them from the last frame |

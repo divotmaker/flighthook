@@ -2162,7 +2162,8 @@ Full persisted config (mirrors `config.toml`).
   Hz, 0.1 to 10, lower is smoother; `0` is off) and `detect_every` (default
   `10`, 1 to 60: the live view looks for the golfer afresh at least every
   that many frames) and `show_skeleton` (default `true`; `false`: the UI
-  draws no skeleton over the live views, the clips or the replay). Every
+  draws no skeleton over the live views, and its replay players open with
+  their skeleton off). Every
   value
   applies at once, without restarting a
   camera. A save with a value out of range is `400`; a file holding one
